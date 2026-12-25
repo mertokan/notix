@@ -71,8 +71,11 @@ async function open_(slug, poll) {
     api(`/projects/${slug}/memory`).catch(() => ({ text: '', from: -1, to: -1 })),
   ])
   const tasks = p.items.filter((x) => x.kind === 'task')
-  const hot = new Set(poll ? tasks.filter((x) => snap.get(x.text) !== x.done).map((x) => x.text) : [])
-  snap = new Map(tasks.map((x) => [x.text, x.done]))
+  // ayni metin iki gorevde olabilir: metin -> [acik, bitmis] sayisi; yalniz artan sayi "disaridan degisti" demek
+  const now = new Map()
+  for (const x of tasks) { const c = now.get(x.text) || [0, 0]; c[+x.done]++; now.set(x.text, c) }
+  const hot = new Set(poll ? [...now].filter(([k, c]) => { const o = snap.get(k) || [0, 0]; return c[0] > o[0] || c[1] > o[1] }).map(([k]) => k) : [])
+  snap = now
   const open = tasks.filter((x) => !x.done).length
   const title = el('h2', { textContent: p.title, title: t('renameHint'), onclick: () => renameProject(p, title) })
 
@@ -513,7 +516,8 @@ addEventListener('keydown', (e) => {
     e.preventDefault()
     if (e.key === 'Escape') { cap = null; return showKeys() }
     const a = accel(e)
-    if (a) saveKey(cap, a)
+    // hizli ekleme sistem genelinde yakalanir: degistiricisiz tek tus butun uygulamalarda yutulurdu, yakalama surer
+    if (a && (cap !== 'quickAdd' || /(^|\+)(Control|Alt|Super|F\d{1,2})(\+|$)/.test(a))) saveKey(cap, a)
     return
   }
   const a = accel(e)

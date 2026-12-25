@@ -319,6 +319,30 @@ test('bellek basligi: yoksa verilen dilde acilir, varsa dosyadaki korunur', () =
   assert.doesNotMatch(store.read(slug), /Bellek/)
 })
 
+test('mcp: ayarda yedek kapaliysa ajan yazimi git deposu acmaz', async (t) => {
+  const { spawn, spawnSync } = require('node:child_process')
+  if (spawnSync('git', ['--version']).status !== 0) return t.skip('git yok')
+  const yaz = (backup) => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'notix-yedek-'))
+    const home = fs.mkdtempSync(path.join(os.tmpdir(), 'notix-yedek-home-'))
+    fs.writeFileSync(path.join(home, '.notix-config.json'), JSON.stringify({ backup }))
+    const p = spawn(process.execPath, [path.join(__dirname, 'mcp.js')], {
+      env: { ...process.env, NOTIX_DIR: dir, NOTIX_HOME: home, NOTIX_BACKUP_MS: '50' }, stdio: ['pipe', 'ignore', 'inherit'],
+    })
+    t.after(() => p.kill()) // stdin acik kalir: yedek zamanlayicisi unref, process erken cikarsa test bos gecerdi
+    p.stdin.write(JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'add_task', arguments: { slug: 'ev', text: 'x', create: true } } }) + '\n')
+    return dir
+  }
+  const depo = (d) => fs.existsSync(path.join(d, '.git'))
+  const bekle = (ms) => new Promise((r) => setTimeout(r, ms))
+  const acik = yaz(true), kapali = yaz(false)
+  for (let i = 0; i < 150 && !depo(acik); i++) await bekle(100)
+  assert.ok(depo(acik), 'yedek acikken depo acilmali')
+  await bekle(500)
+  assert.ok(fs.existsSync(path.join(kapali, 'ev.md')), 'yazim yapilmis olmali')
+  assert.ok(!depo(kapali))
+})
+
 test('not klasorunde gecersiz adli .md (README.md) listeyi dusurmez', () => {
   fs.writeFileSync(path.join(store.DIR, 'README.md'), '# elle')
   assert.ok(Array.isArray(store.list()))

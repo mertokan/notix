@@ -3,6 +3,8 @@
 // dosya izlemesiyle tazelenir. stdout SADECE protokol icin; log stderr'e.
 const store = require('./store')
 const { version } = require('./package.json')
+// Ayarlardaki "yedek kapali" ajan yazimlarinda da gecerli. server.js require edilmez: yuklenince token dosyasi yazar.
+try { store.setBackup(JSON.parse(require('node:fs').readFileSync(require('node:path').join(process.env.NOTIX_HOME || __dirname, '.notix-config.json'), 'utf8')).backup !== false) } catch {}
 
 const PROTOCOLS = ['2024-11-05', '2025-03-26', '2025-06-18', '2025-11-25']
 const DATE = /^\d{4}-\d{2}-\d{2}$/

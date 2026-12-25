@@ -84,7 +84,7 @@ const onPick = (fn) => (pickHook = fn)
 const mcpInfo = () => ({
   command: process.execPath,
   args: [path.join(__dirname, 'mcp.js')],
-  env: { NOTIX_DIR: store.DIR, ...(process.versions.electron ? { ELECTRON_RUN_AS_NODE: '1' } : {}) },
+  env: { NOTIX_DIR: store.DIR, NOTIX_HOME: HOME, ...(process.versions.electron ? { ELECTRON_RUN_AS_NODE: '1' } : {}) },
 })
 
 const fail = (code, msg) => Object.assign(new Error(msg), { code })
