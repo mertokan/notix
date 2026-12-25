@@ -2,7 +2,7 @@
 // boylece AI'in/kullanicinin elle yazdigi her sey aynen korunur.
 const fs = require('node:fs')
 const path = require('node:path')
-const { execFile } = require('node:child_process')
+const { execFile, execFileSync } = require('node:child_process')
 const { isUtf8 } = require('node:buffer')
 
 const DIR = process.env.NOTIX_DIR || path.join(__dirname, 'notes')
@@ -34,13 +34,27 @@ const git = (args, sonra) => execFile('git', ['-C', DIR, ...args], { windowsHide
 // Commit mesaji yerel saatle (toISOString UTC verir, log okunmaz olurdu).
 const damga = () => { const d = new Date(); return new Date(d - d.getTimezoneOffset() * 6e4).toISOString().slice(0, 16).replace('T', ' ') }
 
+// Klasor Notix'in acmadigi bir git deposuysa yedek atlanir: add -A o deponun her seyini commit'ler,
+// commit hook'larini calistirir. Bizim depo = notix.backup isareti; eski surumun actigi (yalniz Notix
+// commit'li ya da bos) depo ilk bakista isaretlenir. Burada sadece config/log: ikisi de hook calistirmaz.
+const gitOku = (args) => { try { return execFileSync('git', ['-C', DIR, ...args], { windowsHide: true, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }) } catch { return null } }
+function foreignRepo() {
+  if (!fs.existsSync(path.join(DIR, '.git'))) return false
+  if ((gitOku(['config', '--local', '--get', 'notix.backup']) || '').trim() === 'true') return false
+  const kim = gitOku(['log', '--all', '--no-show-signature', '--format=%ae'])
+  if (kim === null || kim.split(/\r?\n/).some((e) => e && e !== 'notix@local')) return true
+  gitOku(['config', '--local', 'notix.backup', 'true'])
+  return false
+}
+
 function yedekle() {
   if (!yedekAcik) return
   clearTimeout(yedekT)
   yedekT = setTimeout(() => {
+    if (foreignRepo()) return
     const isle = () => git(['add', '-A'], (e) =>
       e || git(['-c', 'user.name=Notix', '-c', 'user.email=notix@local', 'commit', '-q', '-m', damga()]))
-    fs.existsSync(path.join(DIR, '.git')) ? isle() : git(['init', '-q'], (e) => e || isle())
+    fs.existsSync(path.join(DIR, '.git')) ? isle() : git(['init', '-q'], (e) => e || git(['config', '--local', 'notix.backup', 'true'], (e) => e || isle()))
   }, BEKLE)
   yedekT.unref && yedekT.unref() // yedek bekliyor diye process ayakta kalmasin
 }
@@ -343,4 +357,4 @@ function updateTask(slug, i, { expect, done, text, remove: rm }) {
   writeLines(slug, lines)
 }
 
-module.exports = { DIR, list, parse, read, write, memory, setMemory, create, remove, rename, addTask, updateTask, moveTask, moveToProject, due, search, exportAll, importFile, trash, restore, purge, saveMedia, mediaFile, slugify, setBackup }
+module.exports = { DIR, list, parse, read, write, memory, setMemory, create, remove, rename, addTask, updateTask, moveTask, moveToProject, due, search, exportAll, importFile, trash, restore, purge, saveMedia, mediaFile, slugify, setBackup, foreignRepo }

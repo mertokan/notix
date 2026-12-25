@@ -62,7 +62,11 @@ notes/<slug>.md  →  store.js  →  server.js (127.0.0.1)  →  public/ (vanill
 - **Otomatik yedek**: `notes/` **kendi** git deposu (`notes/.git`). Her yazımdan
   ~20sn sonra tek commit — geçmiş/geri alma bedava. Üst depoya bulaşmasın diye
   `rev-parse` ile değil `notes/.git` var mı diye bakılır; yoksa `git init`. Git
-  yoksa sessizce atlanır, ayarlardan (`backup`) kapatılır.
+  yoksa sessizce atlanır, ayarlardan (`backup`) kapatılır. Klasör Notix'in açmadığı
+  bir depoysa (`git config notix.backup` işareti yok ve başkasının commit'i var) yedek
+  atlanır, ayarlarda uyarı çıkar: `add -A` o deponun her şeyini commit'ler, hook'larını
+  çalıştırırdı. İşaretsiz ama yalnız Notix commit'li (eski sürüm) depo kendiliğinden
+  işaretlenir (`store.foreignRepo`, Rust'ta `Store::backup_foreign`).
 - **Tarih**: satır içinde `@YYYY-MM-DD`, ayrı alan yok — dosya yine düz markdown,
   ajanlar da aynı kuralı yazıyor. `GET /api/due?d=` tarihi gelmiş açık işleri verir
   (`d` istemcinin yerel günü; sunucu UTC'den gün kaydırmasın diye).

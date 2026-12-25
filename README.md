@@ -22,7 +22,8 @@ file access connect through the built-in **MCP server**.
 - **Safe for concurrent writes.** Every edit carries the line it expects to change.
   If an agent changed it in the meantime, nothing gets overwritten.
 - **Nothing is lost.** Deleted projects go to `.trash/`, and the notes folder is
-  its own git repo with automatic commits.
+  its own git repo with automatic commits. A git repo Notix did not create is
+  left alone unless you opt in: `git -C <notes folder> config notix.backup true`.
 - **Quick capture.** `Ctrl+Alt+N` from anywhere drops a line into Inbox.
 - **Due dates.** Write `@2026-09-15` in a line. Due and overdue tasks gather under
   **Today** and trigger a desktop notification.

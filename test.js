@@ -343,6 +343,33 @@ test('mcp: ayarda yedek kapaliysa ajan yazimi git deposu acmaz', async (t) => {
   assert.ok(!depo(kapali))
 })
 
+test('yedek: baskasinin git deposuna commit atilmaz, eski Notix deposu surer', async (t) => {
+  const { spawn, spawnSync } = require('node:child_process')
+  if (spawnSync('git', ['--version']).status !== 0) return t.skip('git yok')
+  const git = (d, ...a) => spawnSync('git', ['-C', d, ...a], { encoding: 'utf8' })
+  const say = (d) => git(d, 'log', '--oneline').stdout.trim().split('\n').length
+  const depo = (email) => { // icinde tek commit olan depo, sonra mcp.js oraya bir satir yazar
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'notix-depo-'))
+    fs.writeFileSync(path.join(dir, 'eski.md'), '# Eski\n')
+    git(dir, 'init', '-q'); git(dir, 'add', '-A')
+    assert.equal(git(dir, '-c', 'user.name=x', '-c', 'user.email=' + email, '-c', 'commit.gpgsign=false', 'commit', '-q', '-m', 'ilk').status, 0)
+    const p = spawn(process.execPath, [path.join(__dirname, 'mcp.js')], {
+      env: { ...process.env, NOTIX_DIR: dir, NOTIX_HOME: dir, NOTIX_BACKUP_MS: '50' }, stdio: ['pipe', 'ignore', 'inherit'],
+    })
+    t.after(() => p.kill())
+    p.stdin.write(JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'add_task', arguments: { slug: 'ev', text: 'x', create: true } } }) + '\n')
+    return dir
+  }
+  const bekle = (ms) => new Promise((r) => setTimeout(r, ms))
+  const yabanci = depo('biri@ornek.com'), eski = depo('notix@local')
+  for (let i = 0; i < 150 && say(eski) < 2; i++) await bekle(100)
+  assert.equal(say(eski), 2, 'yalniz Notix commit\'li depo benimsenir')
+  assert.equal(git(eski, 'config', '--local', '--get', 'notix.backup').stdout.trim(), 'true')
+  await bekle(500)
+  assert.ok(fs.existsSync(path.join(yabanci, 'ev.md')), 'yazim yapilmis olmali')
+  assert.equal(say(yabanci), 1)
+})
+
 test('not klasorunde gecersiz adli .md (README.md) listeyi dusurmez', () => {
   fs.writeFileSync(path.join(store.DIR, 'README.md'), '# elle')
   assert.ok(Array.isArray(store.list()))

@@ -13,6 +13,8 @@ pub struct State {
     /// klasor degisti, yeniden baslatma bekliyor
     pub dir_note: bool,
     pub mcp_copied: bool,
+    /// not klasoru baskasinin git deposu mu; pencere acilinca bir kez sorulur (git cagrisi, her karede olmaz)
+    pub foreign: Option<bool>,
 }
 
 const KEYS: [(&str, &str); 5] = [("quickAdd", "kQuickAdd"), ("find", "kFind"), ("add", "kAdd"), ("hideDone", "kHideDone"), ("help", "kHelp")];
@@ -49,8 +51,10 @@ impl App {
 
 pub fn show(app: &mut App, ctx: &egui::Context) {
     if !app.settings.open {
+        app.settings.foreign = None;
         return;
     }
+    let foreign = *app.settings.foreign.get_or_insert_with(|| app.store.backup_foreign());
     let p = app.pal;
     let tr = app.i18n.clone();
     let t = |k: &str| tr.t(k, &[]);
@@ -142,6 +146,9 @@ pub fn show(app: &mut App, ctx: &egui::Context) {
             h3(ui, &p, &t("app"), false);
             for (label, v) in [("oOpenAtLogin", &mut cfg.open_at_login), ("oBackup", &mut cfg.backup), ("oNotify", &mut cfg.notify)] {
                 ui.checkbox(v, t(label));
+            }
+            if cfg.backup && foreign {
+                ui.label(RichText::new(t("backupForeign")).size(13.0).color(p.faint));
             }
             ui.horizontal(|ui| {
                 ui.label(t("folder"));

@@ -277,6 +277,11 @@ impl Store {
         &self.dir
     }
 
+    /// Not klasoru Notix'in acmadigi bir git deposu mu (yedek atlanir).
+    pub fn backup_foreign(&self) -> bool {
+        self.backup.foreign()
+    }
+
     pub fn set_backup(&self, on: bool) {
         self.backup.set(on)
     }

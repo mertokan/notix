@@ -50,6 +50,10 @@ geçmiş ve geri alma bedava gelir (`git -C notes log`, `git -C notes checkout �
 Uzak depo eklersen (`git -C notes remote add …`) yedek de olur. Kapatmak için
 ⌨ penceresindeki "Otomatik yedek". Git kurulu değilse sessizce atlanır.
 
+Not klasörü olarak Notix'in açmadığı bir git deposu seçersen (içinde senin commit'lerin
+varsa) otomatik yedek oraya dokunmaz ve ayarlarda uyarır. O depoda da yedek istiyorsan:
+`git -C <not klasörü> config notix.backup true`.
+
 Silinen projeler `notes/.trash/` altına taşınır, gerçekten silinmez.
 
 ## İki sürüm

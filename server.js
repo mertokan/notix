@@ -109,7 +109,7 @@ async function api(req, res, url) {
   const expect = url.searchParams.get('expect')
 
   if (kind === 'events') return events(req, res)
-  if (kind === 'info') return send(res, 200, { dir: store.DIR, version: VERSION, mcp: mcpInfo() })
+  if (kind === 'info') return send(res, 200, { dir: store.DIR, version: VERSION, mcp: mcpInfo(), foreignRepo: store.foreignRepo() })
   if (kind === 'pick') {
     if (m !== 'POST') return send(res, 405, { error: 'yontem desteklenmiyor' })
     const dir = pickHook ? await pickHook() : null

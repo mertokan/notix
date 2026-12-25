@@ -1,6 +1,7 @@
 // Otomatik yedek: not klasoru kendi git deposu. Her yazimdan `delay` sonra tek
 // commit (debounce); git yoksa sessizce atlanir. Ust depoya bulasmasin diye hep
-// dir/.git kullanilir, yoksa once init edilir. Ayri thread: uygulama bloklanmaz.
+// dir/.git kullanilir, yoksa once init edilir; baskasinin deposuna dokunulmaz (foreign).
+// Ayri thread: uygulama bloklanmaz.
 use std::path::PathBuf;
 use std::process::{Command, Stdio};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, Once, OnceLock};
@@ -106,8 +107,39 @@ impl Backup {
         c.status().map(|s| s.success()).unwrap_or(false)
     }
 
+    fn git_out(&self, args: &[&str]) -> Option<String> {
+        let mut c = Command::new(git_exe()?);
+        c.arg("-C").arg(&self.dir).args(args).stdin(Stdio::null()).stderr(Stdio::null());
+        #[cfg(windows)]
+        std::os::windows::process::CommandExt::creation_flags(&mut c, 0x0800_0000);
+        let o = c.output().ok()?;
+        o.status.success().then(|| String::from_utf8_lossy(&o.stdout).into_owned())
+    }
+
+    /// Klasor Notix'in acmadigi bir git deposuysa yedek atlanir: add -A o deponun her seyini commit'ler,
+    /// commit hook'larini calistirir. Bizim depo = notix.backup isareti; eski surumun actigi (yalniz Notix
+    /// commit'li ya da bos) depo ilk bakista isaretlenir. Burada sadece config/log: ikisi de hook calistirmaz.
+    pub fn foreign(&self) -> bool {
+        if !self.dir.join(".git").exists() {
+            return false;
+        }
+        if self.git_out(&["config", "--local", "--get", "notix.backup"]).is_some_and(|v| v.trim() == "true") {
+            return false;
+        }
+        match self.git_out(&["log", "--all", "--no-show-signature", "--format=%ae"]) {
+            Some(who) if who.lines().all(|e| e.is_empty() || e == "notix@local") => {
+                self.git(&["config", "--local", "notix.backup", "true"]);
+                false
+            }
+            _ => true,
+        }
+    }
+
     fn commit(&self) {
-        if !self.dir.join(".git").exists() && !self.git(&["init", "-q"]) {
+        if self.foreign() {
+            return;
+        }
+        if !self.dir.join(".git").exists() && !(self.git(&["init", "-q"]) && self.git(&["config", "--local", "notix.backup", "true"])) {
             return;
         }
         if self.git(&["add", "-A"]) {

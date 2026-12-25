@@ -490,7 +490,7 @@ const OPT = { openAtLogin: 'oOpenAtLogin', autoUpdate: 'oAutoUpdate', backup: 'o
 let keys = {}
 let desktop = false // Electron içinde mi (masaüstü seçenekleri ancak o zaman anlamlı)
 let choices = { lang: ['auto'], theme: ['dark'], accent: ['patina'] } // /api/config doldurur
-let info = {} // /api/info: dir, version, mcp
+let info = {} // /api/info: dir, version, mcp, foreignRepo
 let update = null // /api/update sonucu, yeni sürüm varsa
 let cap = null // hangi kisayol yakalama modunda
 let dirNote = false // klasor varsayilana dondu, yeniden baslatma bekliyor
@@ -591,6 +591,7 @@ function showKeys() {
       el('h3', { textContent: t('app') }),
       ...Object.entries(OPT).map(([name, text]) => el('label', { className: 'opt' },
         el('input', { type: 'checkbox', id: 'opt-' + name, checked: !!keys[name], onchange: (e) => saveOpt(name, e.target.checked) }), ' ' + t(text))),
+      info.foreignRepo && keys.backup ? el('p', { className: 'hint', textContent: t('backupForeign') }) : null,
       el('div', { className: 'row' }, el('span', { textContent: t('folder') }),
         el('span', { className: 'dir', textContent: info.dir || '' }),
         el('button', { className: 'link', id: 'set-pick', textContent: t('changeDir'), onclick: pickDir }),
