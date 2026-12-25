@@ -41,7 +41,7 @@ const gitOku = (args) => { try { return execFileSync('git', ['-C', DIR, ...args]
 function foreignRepo() {
   if (!fs.existsSync(path.join(DIR, '.git'))) return false
   if ((gitOku(['config', '--local', '--get', 'notix.backup']) || '').trim() === 'true') return false
-  const kim = gitOku(['log', '--all', '--no-show-signature', '--format=%ae'])
+  const kim = gitOku(['log', '--branches', '--no-show-signature', '--format=%ae'])
   if (kim === null || kim.split(/\r?\n/).some((e) => e && e !== 'notix@local')) return true
   gitOku(['config', '--local', 'notix.backup', 'true'])
   return false

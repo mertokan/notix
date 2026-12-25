@@ -126,7 +126,7 @@ impl Backup {
         if self.git_out(&["config", "--local", "--get", "notix.backup"]).is_some_and(|v| v.trim() == "true") {
             return false;
         }
-        match self.git_out(&["log", "--all", "--no-show-signature", "--format=%ae"]) {
+        match self.git_out(&["log", "--branches", "--no-show-signature", "--format=%ae"]) {
             Some(who) if who.lines().all(|e| e.is_empty() || e == "notix@local") => {
                 self.git(&["config", "--local", "notix.backup", "true"]);
                 false
