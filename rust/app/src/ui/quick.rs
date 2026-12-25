@@ -40,7 +40,7 @@ fn id() -> egui::ViewportId {
 }
 
 pub fn open(app: &mut App, ctx: &egui::Context) {
-    let all = app.store.list().unwrap_or_default();
+    let all = app.store.list().unwrap_or_else(|_| app.projects.clone());
     let mut projects = vec![("inbox".to_string(), "inbox".to_string(), 0)];
     for s in &all {
         let row = (s.slug.clone(), s.title.clone(), s.open);
@@ -116,6 +116,7 @@ fn draw(ui: &mut egui::Ui, st: &Arc<Mutex<State>>, store: &Store, tr: &I18n) {
         if ui.input(|i| i.key_pressed(Key::Escape)) {
             if s.list {
                 s.list = false;
+                s.fresh = true; // Esc odagi da alir: yazmaya devam edilebilsin
                 grow = Some(BAR);
             } else {
                 s.done = true;

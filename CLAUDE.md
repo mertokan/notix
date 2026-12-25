@@ -128,7 +128,8 @@ notes/<slug>.md  →  store.js  →  server.js (127.0.0.1)  →  public/ (vanill
 `cargo test` JS ile çıktıyı karşılaştırır (`tests/equiv.rs`) ve `mcp.test.js`'i Rust'a karşı
 koşar. Sürüm numarası `package.json` ile `rust/Cargo.toml`'da aynı tutulur (MCP `serverInfo`
 karşılaştırılıyor). HTTP API yok (Electron'da arayüzle sunucu arasındaki köprüydü); ajanlar
-`notix --mcp` kullanır. Arayüzü doğrulama: `notix --shot <klasör> [--selftest]`.
+`notix --mcp` kullanır. Arayüzü doğrulama: `NOTIX_DIR=<geçici> NOTIX_HOME=<geçici> notix --shot <klasör> [--selftest]`
+(ikisi verilmezse çalışmaz: selftest not klasöründeki `notix.md`'yi yazar).
 Release: `v*` etiketi Electron ve Rust derlemelerini aynı taslak release'e yükler.
 
 ## Bağımlılıklar

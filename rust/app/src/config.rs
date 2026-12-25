@@ -61,7 +61,8 @@ impl Config {
             o.get(k).and_then(Value::as_str).filter(|s| list.contains(s)).unwrap_or(list[0]).to_string()
         };
         let dir = o.get("dir").and_then(Value::as_str).unwrap_or("");
-        let dir = if dir.is_empty() || (Path::new(dir).is_absolute() && Path::new(dir).is_dir()) { dir } else { "" };
+        // is_dir'e bakilmaz: klasor gecici yoksa (cikarilmis surucu) ayar sessizce dusup baska klasor acilmasin
+        let dir = if Path::new(dir).is_absolute() { dir } else { "" };
         Config {
             quick_add: key("quickAdd", &d.quick_add),
             find: key("find", &d.find),
@@ -133,7 +134,7 @@ pub fn system_lang() -> Option<String> {
         #[cfg(windows)]
         {
             use std::os::windows::process::CommandExt;
-            let out = std::process::Command::new("reg")
+            let out = std::process::Command::new(system_exe(r"System32\reg.exe"))
                 .args(["query", r"HKCU\Control Panel\International", "/v", "LocaleName"])
                 .creation_flags(0x0800_0000) // konsol penceresi acilmasin
                 .output()
@@ -146,6 +147,12 @@ pub fn system_lang() -> Option<String> {
         }
     })
     .clone()
+}
+
+/// Windows sistem programinin tam yolu: yalin ad once exe'nin yanindaki ayni adli dosyayi calistirir.
+#[cfg(windows)]
+pub fn system_exe(rel: &str) -> PathBuf {
+    PathBuf::from(std::env::var_os("SystemRoot").unwrap_or_else(|| r"C:\Windows".into())).join(rel)
 }
 
 /// Not klasoru: NOTIX_DIR > ayarlardaki dir > Belgeler/Notix (kurulu Electron ile ayni).
@@ -171,6 +178,8 @@ mod tests {
         assert_eq!(c.find, "Control+K");
         assert!(c.notify);
         assert_eq!(c.dir, "");
+        let yok = std::env::temp_dir().join("notix-yok-klasor").display().to_string();
+        assert_eq!(Config::from_json(&json!({"dir": yok})).dir, yok);
         assert_eq!(Config::from_json(&c.to_json()), c);
         assert_eq!(Config::default().lang_code(Some("ja-JP")), "ja");
         assert_eq!(Config::default().lang_code(Some("ko-KR")), "en");

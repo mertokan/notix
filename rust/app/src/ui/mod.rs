@@ -33,8 +33,10 @@ pub enum Confirm {
     DelLine { i: usize, text: String },
     TrashProject(String),
     Purge(TrashEntry),
-    Import(BTreeMap<String, String>),
-    DiscardDoc,
+    /// dosyalar + okunamayan/gecersiz oldugu icin atlanan sayisi
+    Import(BTreeMap<String, String>, usize),
+    /// kaydedilmemis metni at, sonra yarim kalan gezinmeyi yap
+    Discard(Box<dyn FnOnce(&mut App)>),
 }
 
 pub struct Loaded {
@@ -53,8 +55,8 @@ pub struct App {
     pub quick: Arc<Mutex<quick::State>>,
     pub shot: Option<shot::Driver>,
     pub quick_shot_pending: bool,
-    /// --selftest: bir sonraki karenin basinda basilacak tus
-    pub inject: Option<(egui::Key, Modifiers)>,
+    /// --selftest: bir sonraki kareye verilecek olaylar
+    pub inject: Vec<egui::Event>,
     quitting: bool,
     visible: bool,
 
@@ -69,14 +71,13 @@ pub struct App {
     pub find: String,
     pub new_project: String,
     pub hide_done: bool,
-    // satir metni -> bitti mi: disaridan degisen satirlar amber yansin (Electron'daki snap)
-    snap: HashMap<String, bool>,
+    snap: Snap,
     pub hot: HashMap<String, Instant>,
     pub hit: Option<String>,
     scroll_to_hit: bool,
 
     pub edit: Option<project::Edit>,
-    pub rename: Option<(String, bool)>,
+    pub rename: Option<project::Rename>,
     pub mem_edit: Option<project::MemEdit>,
     pub doc: Option<project::Doc>,
     pub add: project::Add,
@@ -108,12 +109,68 @@ pub fn set_flag(name: &str, on: bool) {
     }
 }
 
+/// Bir sonraki acilista acilacak proje (Electron'daki location.hash karsiligi).
+fn remember_project(slug: &str) {
+    let _ = std::fs::create_dir_all(Config::home());
+    let _ = std::fs::write(Config::home().join("last-project"), slug);
+}
+
+/// Satir metni -> (acik, bitmis) sayisi: ayni metin iki gorevde olabilir (Electron'daki snap).
+type Snap = HashMap<String, (usize, usize)>;
+
+fn snapshot(items: &[notix_core::Item]) -> Snap {
+    let mut s = Snap::new();
+    for x in items {
+        if let notix_core::Item::Task { text, done, .. } = x {
+            let c = s.entry(text.clone()).or_default();
+            if *done { c.1 += 1 } else { c.0 += 1 }
+        }
+    }
+    s
+}
+
+fn changed(old: &Snap, new: &Snap) -> Vec<String> {
+    let grew = |t: &String, n: &(usize, usize)| {
+        let o = old.get(t).copied().unwrap_or_default();
+        n.0 > o.0 || n.1 > o.1
+    };
+    new.iter().filter(|(t, n)| grew(t, n)).map(|(t, _)| t.clone()).collect()
+}
+
+/// Secilen .md/.json dosyalari -> {slug: icerik}; ikinci deger okunamayan/gecersiz sayisi.
+fn read_import(paths: &[std::path::PathBuf]) -> (BTreeMap<String, String>, usize) {
+    let (mut files, mut bad) = (BTreeMap::new(), 0);
+    for path in paths {
+        let Ok(text) = std::fs::read_to_string(path) else {
+            bad += 1;
+            continue;
+        };
+        if path.extension().is_none_or(|e| e != "json") {
+            files.extend(path.file_stem().map(|s| (s.to_string_lossy().into_owned(), text)));
+            continue;
+        }
+        let v: serde_json::Value = serde_json::from_str(&text).unwrap_or_default();
+        let Some(obj) = v.get("files").unwrap_or(&v).as_object() else {
+            bad += 1;
+            continue;
+        };
+        for (k, v) in obj {
+            match v.as_str() {
+                Some(s) => drop(files.insert(k.clone(), s.to_string())),
+                None => bad += 1,
+            }
+        }
+    }
+    (files, bad)
+}
+
 impl App {
     pub fn new(cc: &eframe::CreationContext, store: Store, cfg: Config) -> App {
+        // tepsi/izleme baslamadan ve klasore dokunulmadan once: ortam eksikse burada cikar
+        let shot = shot::Driver::from_args();
         egui_extras::install_image_loaders(&cc.egui_ctx);
         let store = Arc::new(store);
         let desktop = Desktop::start(cc.egui_ctx.clone(), &cfg, store.dir());
-        let shot = shot::Driver::from_args();
         let lang = cfg.lang();
         let pal = theme::palette(&cfg.theme, &cfg.accent, true);
         let mut app = App {
@@ -138,7 +195,7 @@ impl App {
             find: String::new(),
             new_project: String::new(),
             hide_done: flag("hide-done"),
-            snap: HashMap::new(),
+            snap: Snap::new(),
             hot: HashMap::new(),
             hit: None,
             scroll_to_hit: false,
@@ -159,11 +216,10 @@ impl App {
             next_notify: Instant::now() + Duration::from_secs(10),
             shot,
             quick_shot_pending: false,
-            inject: None,
+            inject: vec![],
         };
         app.refresh_lists();
         if app.shot.is_none() {
-            // son acilan proje: Electron'daki location.hash karsiligi
             if let Some(s) = std::fs::read_to_string(Config::home().join("last-project")).ok().filter(|s| app.projects.iter().any(|p| p.slug == s.trim())) {
                 app.open(s.trim());
             }
@@ -199,24 +255,68 @@ impl App {
         self.find.trim().chars().count() > 1
     }
 
+    /// Okuma hatasi "bos liste" gibi gorunmesin: None'da cagiran eskisini korur, hata toast'ta.
+    fn ok_or_say<T>(&mut self, r: notix_core::Result<T>) -> Option<T> {
+        r.map_err(|e| self.say(self.tf("failed", &[("e", &self.i18n.te(&e))]))).ok()
+    }
+
     pub fn refresh_lists(&mut self) {
-        self.projects = self.store.list().unwrap_or_default();
-        self.due = self.store.due(&notix_core::today()).unwrap_or_default();
-        self.bin = self.store.trash().unwrap_or_default();
+        if let Some(v) = self.ok_or_say(self.store.list()) {
+            self.projects = v;
+        }
+        if let Some(v) = self.ok_or_say(self.store.due(&notix_core::today())) {
+            self.due = v;
+        }
+        if let Some(v) = self.ok_or_say(self.store.trash()) {
+            self.bin = v;
+        }
         if self.searching() {
-            self.hits = self.store.search(self.find.trim()).unwrap_or_default();
+            self.refresh_hits();
         }
     }
 
+    fn refresh_hits(&mut self) {
+        if let Some(v) = self.ok_or_say(self.store.search(self.find.trim())) {
+            self.hits = v;
+        }
+    }
+
+    fn unsaved(&self) -> bool {
+        self.edit.is_some() || self.mem_edit.as_ref().is_some_and(|m| m.text != m.expect) || self.doc.as_ref().is_some_and(|d| d.text != d.expect)
+    }
+
+    /// Gezinmeden once acik duzenlemeleri kapatir. false: kaydedilmemis metin soruldu, onaylanirsa `then` calisir.
+    pub fn settle(&mut self, then: impl FnOnce(&mut App) + 'static) -> bool {
+        self.commit_edit();
+        self.commit_rename();
+        if self.unsaved() {
+            // soru baska pencerenin altinda kalmasin
+            (self.settings.open, self.guide) = (false, None);
+            self.confirm = Some(Confirm::Discard(Box::new(then)));
+            return false;
+        }
+        (self.mem_edit, self.doc) = (None, None);
+        true
+    }
+
     pub fn open(&mut self, slug: &str) {
-        if self.cur.as_deref() != Some(slug) {
+        let mut slug = slug.to_string();
+        let same = self.cur.as_ref() == Some(&slug);
+        let again = slug.clone();
+        if !self.settle(move |a| a.open(&again)) {
+            return;
+        }
+        if same {
+            // bekleyen ad degisikligi bu projenin dosya adini degistirmis olabilir
+            slug = self.cur.clone().unwrap_or(slug);
+        } else {
             self.hit = None;
             self.hot.clear();
             self.snap.clear();
-            let _ = std::fs::create_dir_all(Config::home());
-            let _ = std::fs::write(Config::home().join("last-project"), slug);
+            self.loaded = None; // okuma basarisiz olursa oncekinin satirlari bu projeninmis gibi durmasin
+            remember_project(&slug);
         }
-        self.cur = Some(slug.into());
+        self.cur = Some(slug);
         self.screen = Screen::Project;
         self.reload(false);
     }
@@ -224,16 +324,14 @@ impl App {
     /// Acik projeyi yeniden okur. poll=true: disaridan gelen degisiklik (amber isaret + toast).
     pub fn reload(&mut self, poll: bool) {
         self.refresh_lists();
+        // gosterilemeyen resim yeniden denensin: dosya satirdan sonra gelmis olabilir
+        self.media.retain(|_, b| b.is_some());
         let Some(slug) = self.cur.clone() else { return };
-        match self.store.parse(&slug) {
-            Ok(project) => {
-                let tasks: Vec<(&str, bool)> = project
-                    .items
-                    .iter()
-                    .filter_map(|x| if let notix_core::Item::Task { text, done, .. } = x { Some((text.as_str(), *done)) } else { None })
-                    .collect();
-                if poll {
-                    let hot: Vec<String> = tasks.iter().filter(|(t, d)| self.snap.get(*t) != Some(d)).map(|(t, _)| t.to_string()).collect();
+        match self.store.parse(&slug).and_then(|p| Ok((p, self.store.memory(&slug)?))) {
+            Ok((project, mem)) => {
+                let snap = snapshot(&project.items);
+                if poll && self.loaded.is_some() {
+                    let hot = changed(&self.snap, &snap);
                     if !hot.is_empty() {
                         let n = hot.len().to_string();
                         self.say(self.tf("fileChanged", &[("n", &n)]));
@@ -242,20 +340,30 @@ impl App {
                         self.hot.insert(t, Instant::now());
                     }
                 }
-                self.snap = tasks.iter().map(|(t, d)| (t.to_string(), *d)).collect();
-                let mem = self.store.memory(&slug).unwrap_or(Memory { text: String::new(), from: -1, to: -1 });
+                self.snap = snap;
+                if let Some(e) = &mut self.edit {
+                    // acik kutu satirini izlesin, yerine gecen baska satira yapismasin
+                    let same = project.items.iter().filter(|x| matches!(x, notix_core::Item::Task { text, .. } if *text == e.expect));
+                    e.i = same.map(|x| x.i()).min_by_key(|i| i.abs_diff(e.i)).unwrap_or(usize::MAX);
+                }
                 self.loaded = Some(Loaded { project, mem });
             }
-            Err(_) => {
-                // dosya disaridan silindi/tasindi
+            // dosya disaridan silindi/tasindi; kaydedilmemis metin varsa ekranda kalsin
+            Err(e) if e.code == notix_core::Code::Missing && !self.unsaved() => {
+                (self.rename, self.mem_edit, self.doc) = (None, None, None);
                 self.loaded = None;
                 self.cur = None;
                 self.screen = Screen::Welcome;
             }
+            Err(e) => self.say(self.tf("failed", &[("e", &self.i18n.te(&e))])),
         }
     }
 
     pub fn go_hit(&mut self, slug: &str, text: &str) {
+        let (s, t) = (slug.to_string(), text.to_string());
+        if !self.settle(move |a| a.go_hit(&s, &t)) {
+            return;
+        }
         self.find.clear();
         self.open(slug);
         self.hit = Some(text.to_string());
@@ -267,6 +375,9 @@ impl App {
     }
 
     pub fn set_screen(&mut self, s: Screen) {
+        if !self.settle(move |a| a.set_screen(s)) {
+            return;
+        }
         self.find.clear();
         self.cur = None;
         self.loaded = None;
@@ -313,12 +424,19 @@ impl App {
             }
             let Some(a) = accel(key, modifiers) else { continue };
             if let Some(name) = self.settings.cap {
-                self.settings.cap = None;
-                self.set_key(name, a);
                 ctx.input_mut(|i| i.events.clear());
+                // uygun degilse yakalama surer
+                if name != "quickAdd" || global_ok(&a) {
+                    self.settings.cap = None;
+                    self.set_key(name, a);
+                }
                 return;
             }
-            if self.guide.is_some() || self.confirm.is_some() || (ctx.egui_wants_keyboard_input() && !modifiers.ctrl && !modifiers.alt) {
+            if self.guide.is_some() || self.confirm.is_some() || (ctx.egui_wants_keyboard_input() && !modifiers.ctrl && !modifiers.alt && !modifiers.mac_cmd) {
+                continue;
+            }
+            // yazi kutusunda Ctrl+B/I/K bicimlendirmedir (md_keys), arama kisayolu yutmasin
+            if modifiers.ctrl && matches!(key, Key::B | Key::I | Key::K) && ["add_text", "mem_edit", "doc_text"].iter().any(|n| ctx.memory(|m| m.has_focus(egui::Id::unique(*n)))) {
                 continue;
             }
             let c = &self.cfg;
@@ -355,7 +473,19 @@ impl App {
         self.toast = None;
     }
 
+    fn show_window(&mut self, ctx: &egui::Context) {
+        self.visible = true;
+        ctx.send_viewport_cmd(egui::ViewportCommand::Visible(true));
+        ctx.send_viewport_cmd(egui::ViewportCommand::Minimized(false));
+        ctx.send_viewport_cmd(egui::ViewportCommand::Focus);
+    }
+
     pub fn quit(&mut self, ctx: &egui::Context) {
+        let c = ctx.clone();
+        if !self.settle(move |a| a.quit(&c)) {
+            self.show_window(ctx); // tepside gizliyken soru gorunmezdi
+            return;
+        }
         self.quitting = true;
         ctx.send_viewport_cmd(egui::ViewportCommand::Close);
     }
@@ -380,15 +510,9 @@ impl App {
     fn handle_events(&mut self, ctx: &egui::Context) {
         while let Ok(ev) = self.desktop.rx.try_recv() {
             match ev {
-                Event::Quit => {
-                    self.quitting = true;
-                    ctx.send_viewport_cmd(egui::ViewportCommand::Close);
-                }
+                Event::Quit => self.quit(ctx),
                 Event::ShowWindow | Event::ShowToday => {
-                    self.visible = true;
-                    ctx.send_viewport_cmd(egui::ViewportCommand::Visible(true));
-                    ctx.send_viewport_cmd(egui::ViewportCommand::Minimized(false));
-                    ctx.send_viewport_cmd(egui::ViewportCommand::Focus);
+                    self.show_window(ctx);
                     if ev == Event::ShowToday {
                         self.set_screen(Screen::Today);
                     }
@@ -431,11 +555,26 @@ pub fn accel(key: Key, m: Modifiers) -> Option<String> {
     if m.shift && named {
         v.push("Shift".into());
     }
+    if m.mac_cmd {
+        v.push("Super".into());
+    }
     v.push(if name.chars().count() == 1 { name.to_uppercase() } else { name.to_string() });
     Some(v.join("+"))
 }
 
+/// Hizli ekleme sistem genelinde yakalanir: degistiricisiz tek harf butun uygulamalarda yutulurdu.
+fn global_ok(a: &str) -> bool {
+    a.split('+').any(|p| matches!(p, "Control" | "Alt" | "Super") || p.strip_prefix('F').is_some_and(|n| n.parse::<u8>().is_ok()))
+}
+
 impl eframe::App for App {
+    // ui() icinde degil: egui odagi (Esc, Tab) kare basinda isler, gercek tus gibi ondan once gelmeli
+    fn raw_input_hook(&mut self, _ctx: &egui::Context, raw: &mut egui::RawInput) {
+        if raw.viewport_id == egui::ViewportId::ROOT {
+            raw.events.append(&mut self.inject);
+        }
+    }
+
     fn logic(&mut self, ctx: &egui::Context, _f: &mut eframe::Frame) {
         self.handle_events(ctx);
         if ctx.input(|i| i.viewport().close_requested()) && !self.quitting {
@@ -457,11 +596,6 @@ impl eframe::App for App {
 
     fn ui(&mut self, ui: &mut egui::Ui, _f: &mut eframe::Frame) {
         let ctx = ui.ctx().clone();
-        if let Some((key, modifiers)) = self.inject.take() {
-            for pressed in [true, false] {
-                ctx.input_mut(|i| i.events.push(egui::Event::Key { key, physical_key: Some(key), pressed, repeat: false, modifiers }));
-            }
-        }
         self.rects.clear();
         self.sync_theme(&ctx);
         self.shortcuts(&ctx);
@@ -473,7 +607,7 @@ impl eframe::App for App {
             }
         }
         if self.searching() && self.find != self.last_find {
-            self.hits = self.store.search(self.find.trim()).unwrap_or_default();
+            self.refresh_hits();
         }
         self.last_find.clone_from(&self.find);
         self.hot.retain(|_, t| t.elapsed() < Duration::from_millis(2400));
@@ -528,7 +662,8 @@ impl App {
             self.focus_find = false;
             fr.request_focus();
         }
-        if fr.has_focus() && ui.input(|i| i.key_pressed(Key::Escape)) {
+        // Esc'te egui odagi kare basinda alir: has_focus burada hep false
+        if fr.lost_focus() && ui.input(|i| i.key_pressed(Key::Escape)) {
             find.clear();
         }
         self.find = find;
@@ -649,8 +784,8 @@ impl App {
             Confirm::DelLine { text, .. } => self.tf("confirmDel", &[("text", text)]),
             Confirm::TrashProject(s) => self.tf("confirmTrash", &[("slug", s)]),
             Confirm::Purge(b) => self.tf("confirmPurge", &[("title", &b.title), ("file", &b.file)]),
-            Confirm::Import(f) => self.tf("confirmImport", &[("n", &f.len().to_string())]),
-            Confirm::DiscardDoc => self.t("unsaved"),
+            Confirm::Import(f, _) => self.tf("confirmImport", &[("n", &f.len().to_string())]),
+            Confirm::Discard(_) => self.t("unsaved"),
         };
         let mut answer = None;
         let m = egui::Modal::new(egui::Id::unique("confirm")).show(ctx, |ui| {
@@ -692,20 +827,26 @@ impl App {
     fn run_confirm(&mut self, c: Confirm) {
         match c {
             Confirm::DelLine { i, text } => self.update_task(i, &text, notix_core::TaskUpdate { remove: true, ..Default::default() }),
-            Confirm::TrashProject(slug) => match self.store.remove(&slug) {
-                Ok(()) => {
-                    self.set_screen(Screen::Welcome);
-                    self.say(format!("{slug} → notes/.trash"));
+            Confirm::TrashProject(slug) => {
+                let s = slug.clone();
+                if !self.settle(move |a| a.run_confirm(Confirm::TrashProject(s))) {
+                    return;
                 }
-                Err(e) => self.fail(e),
-            },
+                match self.store.remove(&slug) {
+                    Ok(()) => {
+                        self.set_screen(Screen::Welcome);
+                        self.say(format!("{slug} → notes/.trash"));
+                    }
+                    Err(e) => self.fail(e),
+                }
+            }
             Confirm::Purge(b) => {
                 if let Err(e) = self.store.purge(&b.file) {
                     self.say(self.tf("failed", &[("e", &self.i18n.te(&e))]));
                 }
                 self.refresh_lists();
             }
-            Confirm::Import(files) => {
+            Confirm::Import(files, bad) => {
                 let (mut n, mut rep) = (0, 0);
                 for (slug, body) in &files {
                     match self.store.import_file(slug, body) {
@@ -723,10 +864,16 @@ impl App {
                 if rep > 0 {
                     m += &self.tf("importedRep", &[("n", &rep.to_string())]);
                 }
+                if bad > 0 {
+                    m += &format!(" · {}", self.skipped(bad));
+                }
                 self.say(m);
                 self.reload(false);
             }
-            Confirm::DiscardDoc => self.doc = None,
+            Confirm::Discard(then) => {
+                (self.edit, self.mem_edit, self.doc) = (None, None, None);
+                then(self);
+            }
         }
     }
 
@@ -747,29 +894,69 @@ impl App {
 
     fn import(&mut self) {
         let Some(paths) = rfd::FileDialog::new().add_filter("JSON / Markdown", &["json", "md"]).pick_files() else { return };
-        let mut files = BTreeMap::new();
-        for path in paths {
-            let Ok(text) = std::fs::read_to_string(&path) else { continue };
-            if path.extension().is_some_and(|e| e == "json") {
-                let Ok(v) = serde_json::from_str::<serde_json::Value>(&text) else { continue };
-                let obj = v.get("files").unwrap_or(&v);
-                for (k, v) in obj.as_object().into_iter().flatten() {
-                    if let Some(s) = v.as_str() {
-                        files.insert(k.clone(), s.to_string());
-                    }
-                }
-            } else if let Some(stem) = path.file_stem() {
-                files.insert(stem.to_string_lossy().into_owned(), text);
-            }
+        let (files, bad) = read_import(&paths);
+        if bad > 0 {
+            self.say(self.skipped(bad));
         }
         if !files.is_empty() {
-            self.confirm = Some(Confirm::Import(files));
+            self.confirm = Some(Confirm::Import(files, bad));
         }
+    }
+
+    fn skipped(&self, n: usize) -> String {
+        let e = notix_core::Error { code: notix_core::Code::BadRequest, message: "gecersiz dosya".into() };
+        self.tf("failed", &[("e", &format!("{} ({n})", self.i18n.te(&e)))])
     }
 }
 
-#[cfg(all(test, windows))]
+#[cfg(test)]
 mod tests {
+    use super::*;
+
+    #[test]
+    fn ayni_metinli_gorevler_sahte_degisiklik_uretmez() {
+        let task = |text: &str, done| notix_core::Item::Task { i: 0, done, text: text.into(), indent: 0 };
+        let a = snapshot(&[task("ara", false), task("ara", true), task("b", false)]);
+        assert!(changed(&a, &a).is_empty());
+        let b = snapshot(&[task("ara", true), task("ara", true), task("b", false)]);
+        assert_eq!(changed(&a, &b), ["ara"]);
+        assert!(changed(&a, &snapshot(&[task("ara", true)])).is_empty(), "silinen satir isaretlenmez");
+        assert_eq!(changed(&Snap::new(), &snapshot(&[task("yeni", false)])), ["yeni"]);
+    }
+
+    #[test]
+    fn genel_kisayol_degistirici_ister() {
+        for ok in ["Control+Alt+N", "Alt+Space", "Super+K", "F9", "Shift+F2"] {
+            assert!(global_ok(ok), "{ok}");
+        }
+        for no in ["N", "F", "Shift+N", "?", "Delete", "Shift+Up"] {
+            assert!(!global_ok(no), "{no}");
+        }
+    }
+
+    #[test]
+    fn ice_aktarma_gecersizleri_sayar() {
+        let d = std::env::temp_dir().join(format!("notix-import-{}", std::process::id()));
+        std::fs::create_dir_all(&d).unwrap();
+        let put = |n: &str, b: &[u8]| {
+            std::fs::write(d.join(n), b).unwrap();
+            d.join(n)
+        };
+        let paths = [
+            put("a.md", b"# A"),
+            put("latin.md", b"\xff\xfe"),
+            put("bozuk.json", b"{"),
+            put("dizi.json", b"[1]"),
+            put("iyi.json", br##"{"version":1,"files":{"b":"# B","c":5}}"##),
+            d.join("yok.md"),
+        ];
+        let (files, bad) = read_import(&paths);
+        assert_eq!(files.keys().collect::<Vec<_>>(), ["a", "b"]);
+        assert_eq!(bad, 5);
+        let _ = std::fs::remove_dir_all(d);
+    }
+
+    #[cfg(windows)]
     #[test]
     fn sistem_dili_okunur() {
         let l = crate::config::system_lang().expect("reg query");

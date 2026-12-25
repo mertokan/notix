@@ -195,7 +195,13 @@ fn http_url(url: &str) -> bool {
 fn debounce(raw: Receiver<String>, tx: Sender<Event>, ctx: Context) {
     let mut pending: HashMap<String, Instant> = HashMap::new();
     loop {
-        match raw.recv_timeout(Duration::from_millis(30)) {
+        // bekleyen yokken uyanma: tepside bosta CPU harcamasin
+        let got = if pending.is_empty() {
+            raw.recv().map_err(|_| std::sync::mpsc::RecvTimeoutError::Disconnected)
+        } else {
+            raw.recv_timeout(Duration::from_millis(30))
+        };
+        match got {
             Ok(slug) => {
                 pending.insert(slug, Instant::now());
             }
@@ -340,14 +346,19 @@ impl Desktop {
             _ => false,
         };
         // Electron'daki app.isPackaged: gelistirme exe'si baslangic kaydina yazilmasin.
-        if !cfg!(debug_assertions) {
+        // --shot gecici ayarla calisir: kullanicinin gercek kaydini silmesin.
+        if !cfg!(debug_assertions) && !std::env::args().any(|a| a == "--shot") {
             if let Some(al) = std::env::current_exe().ok().and_then(|p| {
-                auto_launch::AutoLaunchBuilder::new().set_app_name("Notix").set_app_path(p.to_str()?).build().ok()
+                let p = p.to_str()?;
+                // Windows Run kaydi komut satiridir: bosluklu yol tirnaksiz yazilirsa once "C:\Program.exe" denenir
+                let p = if cfg!(windows) { format!("\"{p}\"") } else { p.to_string() };
+                auto_launch::AutoLaunchBuilder::new().set_app_name("Notix").set_app_path(&p).build().ok()
             }) {
-                match (cfg.open_at_login, al.is_enabled().unwrap_or(false)) {
-                    (true, false) => drop(al.enable()),
-                    (false, true) => drop(al.disable()),
-                    _ => {}
+                // acikken her seferinde yazilir: exe tasindiysa kayit eski yolda kalmasin
+                if cfg.open_at_login {
+                    drop(al.enable());
+                } else if al.is_enabled().unwrap_or(false) {
+                    drop(al.disable());
                 }
             }
         }
@@ -405,14 +416,12 @@ impl Desktop {
 }
 
 fn open_with_os(target: &std::ffi::OsStr) {
-    let (prog, pre): (&str, &[&str]) = if cfg!(windows) {
-        ("explorer", &[]) // cmd /c start URL'deki & isaretini yorumlar; explorer dogrudan acar
-    } else if cfg!(target_os = "macos") {
-        ("open", &[])
-    } else {
-        ("xdg-open", &[])
-    };
-    let _ = Command::new(prog).args(pre).arg(target).spawn();
+    // cmd /c start URL'deki & isaretini yorumlar; explorer dogrudan acar
+    #[cfg(windows)]
+    let prog = crate::config::system_exe("explorer.exe");
+    #[cfg(not(windows))]
+    let prog = if cfg!(target_os = "macos") { "open" } else { "xdg-open" };
+    let _ = Command::new(prog).arg(target).spawn();
 }
 
 #[cfg(test)]

@@ -9,12 +9,21 @@ use eframe::egui::{
 use notix_core::{Dir, Item, Kind, TaskUpdate};
 
 pub struct Edit {
+    pub slug: String,
+    /// usize::MAX: satir artik dosyada yok, kutu listenin sonunda durur
     pub i: usize,
     pub expect: String,
     pub text: String,
     pub fresh: bool,
 }
+pub struct Rename {
+    pub slug: String,
+    pub title: String,
+    pub text: String,
+    pub fresh: bool,
+}
 pub struct MemEdit {
+    pub slug: String,
     pub text: String,
     pub expect: String,
 }
@@ -30,6 +39,22 @@ pub struct Add {
 }
 
 const OPS_W: f32 = 112.0;
+// uygulamadan eklenen resim 5 MB'la sinirli; elle konan fotograf da acilsin
+const IMG_BYTES: u64 = 20_000_000;
+const IMG_PIXELS: u64 = 32_000_000;
+
+/// Cozulmus boyut: kenar doku sinirini asarsa egui panikler, toplam piksel de bellegi sisirir.
+fn image_fits((w, h): (u32, u32), max_side: usize) -> bool {
+    w.max(h) as usize <= max_side && u64::from(w) * u64::from(h) <= IMG_PIXELS
+}
+
+/// Resmi cozmeden once basligindan denetler; uygun degilse None (etiketi gosterilir).
+fn load_image(path: &std::path::Path, max_side: usize) -> Option<Vec<u8>> {
+    let dim = image::ImageReader::open(path).ok()?.with_guessed_format().ok()?.into_dimensions().ok()?;
+    let small = std::fs::metadata(path).ok()?.len() <= IMG_BYTES;
+    (small && image_fits(dim, max_side)).then(|| std::fs::read(path).ok()).flatten()
+}
+
 fn bold(s: f32) -> FontId {
     FontId::new(s, FontFamily::Name("bold".into()))
 }
@@ -141,7 +166,50 @@ impl App {
         }
     }
 
+    /// Acik satir duzenlemesini kendi projesine yazar. false: yazilamadi, yazilan metin kutuda duruyor.
+    pub fn commit_edit(&mut self) -> bool {
+        let Some(mut e) = self.edit.take() else { return true };
+        if e.text.trim().is_empty() || e.text == e.expect {
+            return true;
+        }
+        let r = self.store.update_task(&e.slug, e.i, TaskUpdate { expect: Some(&e.expect), text: Some(&e.text), ..Default::default() });
+        let Err(err) = r else {
+            self.reload(false);
+            return true;
+        };
+        let msg = if err.code == notix_core::Code::Conflict { self.t("docConflict") } else { self.tf("failed", &[("e", &self.i18n.te(&err))]) };
+        e.fresh = true;
+        self.edit = Some(e);
+        self.reload(false);
+        self.say(msg);
+        false
+    }
+
+    pub fn commit_rename(&mut self) {
+        let Some(r) = self.rename.take() else { return };
+        if r.text.trim().is_empty() || r.text == r.title {
+            return;
+        }
+        match self.store.rename(&r.slug, &r.text) {
+            Ok(n) => {
+                // dosya adi degisti: ayni projede acik duran editorler yeni dosyaya yazsin
+                for s in [self.cur.as_mut(), self.edit.as_mut().map(|e| &mut e.slug), self.mem_edit.as_mut().map(|m| &mut m.slug)].into_iter().flatten() {
+                    if *s == r.slug {
+                        s.clone_from(&n);
+                    }
+                }
+                super::remember_project(&n);
+                self.reload(false);
+            }
+            Err(e) => self.fail(e),
+        }
+    }
+
     fn move_row(&mut self, i: usize, expect: &str, d: Dir) {
+        // once acik duzenleme: tasima satir numaralarini kaydirir
+        if !self.commit_edit() {
+            return;
+        }
         let Some(slug) = self.cur.clone() else { return };
         match self.store.move_task(&slug, i, d, Some(expect)) {
             Ok(()) => self.reload(false),
@@ -150,6 +218,9 @@ impl App {
     }
 
     fn move_to(&mut self, i: usize, expect: &str, target: &str, title: &str) {
+        if !self.commit_edit() {
+            return;
+        }
         let Some(slug) = self.cur.clone() else { return };
         match self.store.move_to_project(&slug, i, target, Some(expect)) {
             Ok(_) => {
@@ -160,12 +231,13 @@ impl App {
         }
     }
 
-    fn media_bytes(&mut self, url: &str) -> Option<std::sync::Arc<[u8]>> {
+    fn media_bytes(&mut self, ctx: &egui::Context, url: &str) -> Option<std::sync::Arc<[u8]>> {
         if !self.media.contains_key(url) {
+            let max_side = ctx.input(|i| i.max_texture_side);
             let b = url
                 .strip_prefix("media/")
                 .and_then(|n| self.store.media_file(n).ok())
-                .and_then(|m| std::fs::read(m.path).ok())
+                .and_then(|m| load_image(&m.path, max_side))
                 .map(std::sync::Arc::<[u8]>::from);
             self.media.insert(url.to_string(), b);
         }
@@ -176,7 +248,6 @@ impl App {
         let p = self.pal;
         let Some(l) = &self.loaded else { return };
         let (project, mem) = (l.project.clone(), l.mem.clone());
-        let slug = project.slug.clone();
         let tasks: Vec<bool> = project.items.iter().filter_map(|x| if let Item::Task { done, .. } = x { Some(*done) } else { None }).collect();
         let open = tasks.iter().filter(|d| !**d).count();
         let done = tasks.len() - open;
@@ -186,42 +257,36 @@ impl App {
             ui.spacing_mut().item_spacing.x = 10.0;
             ui.add(egui::Label::new(mono("#", 21.0, p.faint)).selectable(false));
             let id = Id::unique("rename");
-            if let Some((buf, fresh)) = &mut self.rename {
-                if std::mem::take(fresh) {
-                    select_all(ui.ctx(), id, buf);
+            if let Some(rn) = &mut self.rename {
+                if std::mem::take(&mut rn.fresh) {
+                    select_all(ui.ctx(), id, &rn.text);
                     ui.memory_mut(|m| m.request_focus(id));
                 }
-                let r = ui.add(egui::TextEdit::singleline(buf).id(id).font(bold(21.0)).desired_width(ui.available_width() - 220.0));
+                let r = ui.add(egui::TextEdit::singleline(&mut rn.text).id(id).font(bold(21.0)).desired_width(ui.available_width() - 220.0));
                 let esc = ui.input(|i| i.key_pressed(Key::Escape));
                 if esc {
                     self.rename = None;
                 } else if r.lost_focus() {
-                    let title = self.rename.take().map(|x| x.0).unwrap_or_default();
-                    if !title.trim().is_empty() && title != project.title {
-                        match self.store.rename(&slug, &title) {
-                            Ok(n) => self.open(&n),
-                            Err(e) => self.fail(e),
-                        }
-                    }
+                    self.commit_rename();
                 }
             } else {
                 let r = ui.add(egui::Label::new(RichText::new(&project.title).font(bold(21.0))).sense(Sense::click()).selectable(false));
                 if r.on_hover_text(self.t("renameHint")).clicked() {
-                    self.rename = Some((project.title.clone(), true));
+                    self.rename = Some(Rename { slug: project.slug.clone(), title: project.title.clone(), text: project.title.clone(), fresh: true });
                 }
             }
             let counts = self.tf("counts", &[("open", &self.tf("qOpen", &[("n", &open.to_string())])), ("done", &self.tf("nDone", &[("n", &done.to_string())]))]);
             ui.add(egui::Label::new(mono(counts, 12.0, p.dim)).selectable(false));
             ui.with_layout(egui::Layout::right_to_left(Align::Center), |ui| {
                 if w::link(ui, &p, &self.t("toTrash"), LK::Warn).on_hover_text(self.t("toTrashHint")).clicked() {
-                    self.confirm = Some(Confirm::TrashProject(slug.clone()));
+                    self.confirm = self.cur.clone().map(Confirm::TrashProject);
                 }
                 let lbl = self.t(if self.hide_done { "showDone" } else { "hideDone" });
                 if w::link(ui, &p, &lbl, LK::Plain).clicked() {
                     self.toggle_done();
                 }
                 if w::link(ui, &p, &self.t("doc"), LK::Plain).on_hover_text(self.t("docHint")).clicked() {
-                    self.open_doc(&slug);
+                    self.open_doc();
                 }
             });
         });
@@ -240,7 +305,11 @@ impl App {
             }
             self.row(ui, it, first_heading);
         }
-        self.add_row(ui, &slug);
+        if self.edit.as_ref().is_some_and(|e| e.i == usize::MAX) {
+            let w = ui.available_width();
+            self.edit_box(ui, w);
+        }
+        self.add_row(ui);
     }
 
     fn mem_panel(&mut self, ui: &mut Ui, mem: &notix_core::Memory, project: &notix_core::Project) {
@@ -274,10 +343,10 @@ impl App {
                             self.save_mem();
                         }
                         if w::link(ui, &p, &self.t("cancel"), LK::Plain).clicked() {
-                            self.mem_edit = None;
+                            self.cancel_mem(ui);
                         }
                     } else if w::link(ui, &p, &self.t(if empty { "addMem" } else { "edit" }), LK::Plain).clicked() {
-                        self.mem_edit = Some(MemEdit { text: mem.text.clone(), expect: mem.text.clone() });
+                        self.mem_edit = self.cur.clone().map(|slug| MemEdit { slug, text: mem.text.clone(), expect: mem.text.clone() });
                     }
                 });
             });
@@ -291,6 +360,7 @@ impl App {
             }
         });
         let r = out.response.rect;
+        self.rec("mem", r);
         let bar = if empty { p.rule } else { p.patina };
         ui.painter().rect_filled(egui::Rect::from_min_size(r.min, vec2(2.0, r.height())), egui::CornerRadius { nw: 8, sw: 8, ne: 0, se: 0 }, bar);
         ui.add_space(18.0);
@@ -341,15 +411,27 @@ impl App {
             .desired_width(ui.available_width())
             .hint_text(RichText::new(hint).color(p.faint))
             .show(ui);
-        if out.response.has_focus() && ui.input(|i| i.key_pressed(Key::Escape)) {
+        // Esc'te egui odagi kare basinda alir: has_focus burada hep false
+        if out.response.lost_focus() && ui.input(|i| i.key_pressed(Key::Escape)) {
+            self.cancel_mem(ui);
+        }
+    }
+
+    /// Esc ve "vazgec": degismis taslak sorulmadan atilmasin (belge modundaki gibi).
+    fn cancel_mem(&mut self, ui: &Ui) {
+        if self.mem_edit.as_ref().is_some_and(|m| m.text != m.expect) {
+            // ayni Esc, acilan soruyu da kapatmasin
+            ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, Key::Escape));
+            self.confirm = Some(Confirm::Discard(Box::new(|_| {})));
+        } else {
             self.mem_edit = None;
         }
     }
 
     fn save_mem(&mut self) {
-        let (Some(m), Some(slug)) = (self.mem_edit.as_ref(), self.cur.clone()) else { return };
+        let Some(m) = self.mem_edit.as_ref() else { return };
         let heading = if self.i18n.lang == "tr" { "Bellek" } else { "Memory" };
-        match self.store.set_memory(&slug, &m.text, Some(&m.expect), Some(heading)) {
+        match self.store.set_memory(&m.slug, &m.text, Some(&m.expect), Some(heading)) {
             Ok(()) => {
                 self.mem_edit = None;
                 self.reload(false);
@@ -371,7 +453,8 @@ impl App {
             Item::Text { indent, .. } => (false, false, *indent, 0),
         };
         let is_head = level > 0;
-        if (is_head && first_heading == Some(i)) || (!is_head && !is_task && text.trim().is_empty()) || (is_task && done && self.hide_done) {
+        let editing = self.edit.as_ref().is_some_and(|e| e.i == i);
+        if (is_head && first_heading == Some(i)) || (!is_head && !is_task && text.trim().is_empty()) || (is_task && done && self.hide_done && !editing) {
             return;
         }
         let today = notix_core::today();
@@ -384,7 +467,6 @@ impl App {
             ui.add_space(12.0);
         }
         let ind = indent.min(16) as f32 * 7.0;
-        let editing = self.edit.as_ref().is_some_and(|e| e.i == i);
         let fr = egui::Frame::new().inner_margin(Margin::symmetric(8, 5)).show(ui, |ui| {
             ui.set_width(ui.available_width());
             ui.horizontal_top(|ui| {
@@ -423,8 +505,8 @@ impl App {
                         let (r, url) = md::rich(ui, md::layout(&segs, &st), tw);
                         if let Some(u) = url {
                             Desktop::open_url(&u);
-                        } else if is_task && r.clicked() {
-                            self.edit = Some(Edit { i, expect: text.clone(), text: text.clone(), fresh: true });
+                        } else if is_task && r.clicked() && self.commit_edit() {
+                            self.edit = self.cur.clone().map(|slug| Edit { slug, i, expect: text.clone(), text: text.clone(), fresh: true });
                         }
                         for s in &segs {
                             if let Seg::Img(alt, url) = s {
@@ -461,7 +543,7 @@ impl App {
 
     fn show_image(&mut self, ui: &mut Ui, alt: &str, url: &str, w: f32) {
         let p = self.pal;
-        match self.media_bytes(url) {
+        match self.media_bytes(ui.ctx(), url) {
             Some(b) => {
                 ui.add_space(6.0);
                 let im = egui::Image::from_bytes(format!("bytes://{url}"), egui::load::Bytes::from(b));
@@ -473,7 +555,7 @@ impl App {
             None => {
                 // http(s) resimleri yuklenmez (agsiz, bagimliliksiz): etiketi baglanti olarak goster
                 let r = ui.add(egui::Label::new(RichText::new(format!("🖼 {}", if alt.is_empty() { url } else { alt })).color(p.patina)).sense(Sense::click()));
-                if r.clicked() {
+                if r.on_hover_text(url).clicked() {
                     Desktop::open_url(url);
                 }
             }
@@ -484,7 +566,9 @@ impl App {
         let p = self.pal;
         let Some(e) = &mut self.edit else { return };
         let id = Id::unique(("edit", e.i));
-        if std::mem::take(&mut e.fresh) {
+        let orphan = e.i == usize::MAX;
+        let fresh = std::mem::take(&mut e.fresh);
+        if fresh {
             select_all(ui.ctx(), id, &e.text);
             ui.memory_mut(|m| m.request_focus(id));
         }
@@ -494,14 +578,15 @@ impl App {
         let r = egui::Frame::new().fill(p.ink).stroke(Stroke::new(1.0, p.patina)).corner_radius(4.0).inner_margin(Margin::symmetric(6, 1)).show(ui, |ui| {
             ui.add(egui::TextEdit::multiline(&mut e.text).id(id).frame(egui::Frame::NONE).desired_rows(1).desired_width(tw - 14.0))
         });
-        let esc = focused && ui.input(|i| i.key_pressed(Key::Escape));
-        if esc {
+        if fresh {
+            r.response.scroll_to_me(None);
+        }
+        let blur = r.inner.lost_focus();
+        // Esc'te egui odagi kare basinda alir: once Esc'e bak, yoksa odak kaybi sanilip kaydedilir
+        if blur && ui.input(|i| i.key_pressed(Key::Escape)) {
             self.edit = None;
-        } else if enter || r.inner.lost_focus() {
-            let Some(e) = self.edit.take() else { return };
-            if !e.text.trim().is_empty() && e.text != e.expect {
-                self.update_task(e.i, &e.expect, TaskUpdate { text: Some(&e.text), ..Default::default() });
-            }
+        } else if enter || (blur && !orphan) {
+            self.commit_edit();
         }
     }
 
@@ -560,7 +645,7 @@ impl App {
     }
 
     // dosyanin bir sonraki satiri: yazarken oraya ne eklendigi gorunur
-    fn add_row(&mut self, ui: &mut Ui, slug: &str) {
+    fn add_row(&mut self, ui: &mut Ui) {
         let p = self.pal;
         ui.add_space(6.0);
         let y = ui.cursor().top();
@@ -600,7 +685,8 @@ impl App {
         let end = ui.min_rect().bottom();
         self.rec("add", egui::Rect::from_min_max(start, egui::pos2(r.right(), end)));
         if submit && !self.add.text.trim().is_empty() {
-            match self.store.add_task(slug, &self.add.text, self.add.kind) {
+            let slug = self.cur.clone().unwrap_or_default();
+            match self.store.add_task(&slug, &self.add.text, self.add.kind) {
                 Ok(()) => {
                     self.add.text.clear();
                     self.reload(false);
@@ -612,9 +698,13 @@ impl App {
     }
 
     // --- belge modu ---
-    pub fn open_doc(&mut self, slug: &str) {
-        match self.store.read(slug) {
-            Ok(text) => self.doc = Some(Doc { slug: slug.into(), expect: text.clone(), text }),
+    pub fn open_doc(&mut self) {
+        if !self.settle(App::open_doc) {
+            return;
+        }
+        let Some(slug) = self.cur.clone() else { return };
+        match self.store.read(&slug) {
+            Ok(text) => self.doc = Some(Doc { slug, expect: text.clone(), text }),
             Err(e) => self.say(self.tf("failed", &[("e", &self.i18n.te(&e))])),
         }
     }
@@ -674,7 +764,7 @@ impl App {
                 md_wrap(&ctx, id, doc, "[", "](https://)");
             }
             if tool(ui, &tr.t("tImgL", &[]), tr.t("tImg", &[])) {
-                if let Some(f) = rfd::FileDialog::new().add_filter("image", &["png", "jpg", "jpeg", "gif", "webp", "svg"]).pick_file() {
+                if let Some(f) = rfd::FileDialog::new().add_filter("image", &["png", "jpg", "jpeg", "gif", "webp"]).pick_file() {
                     let name = f.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
                     match std::fs::read(&f).map_err(notix_core::Error::from).and_then(|b| self.store.save_media(&name, &b64(&b))) {
                         Ok(path) => {
@@ -711,7 +801,7 @@ impl App {
         match act {
             1 => {
                 if self.doc.as_ref().is_some_and(|d| d.text != d.expect) {
-                    self.confirm = Some(Confirm::DiscardDoc);
+                    self.confirm = Some(Confirm::Discard(Box::new(|_| {})));
                 } else {
                     self.doc = None;
                 }
@@ -740,5 +830,27 @@ impl App {
             Err(e) if e.code == notix_core::Code::Conflict => self.say(self.t("docConflict")),
             Err(e) => self.say(self.tf("failed", &[("e", &self.i18n.te(&e))])),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn resim_siniri() {
+        assert!(image_fits((4000, 3000), 8192));
+        assert!(!image_fits((8193, 10), 8192), "kenar doku sinirini asiyor");
+        assert!(!image_fits((8000, 8000), 8192), "toplam piksel");
+        let d = std::env::temp_dir().join(format!("notix-img-{}", std::process::id()));
+        std::fs::create_dir_all(&d).unwrap();
+        let (png, svg) = (d.join("a.png"), d.join("a.svg"));
+        assert!(load_image(&png, 8192).is_none(), "dosya yok");
+        image::save_buffer(&png, &[0; 40 * 2], 40, 2, image::ColorType::L8).unwrap();
+        std::fs::write(&svg, "<svg xmlns='http://www.w3.org/2000/svg'/>").unwrap();
+        assert!(load_image(&png, 40).is_some());
+        assert!(load_image(&png, 39).is_none());
+        assert!(load_image(&svg, 8192).is_none());
+        let _ = std::fs::remove_dir_all(d);
     }
 }

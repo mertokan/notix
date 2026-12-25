@@ -140,7 +140,7 @@ pub fn show(app: &mut App, ctx: &egui::Context) {
             ui.label(RichText::new(t("keysHint")).size(13.0).color(p.faint));
 
             h3(ui, &p, &t("app"), false);
-            for (label, v) in [("oOpenAtLogin", &mut cfg.open_at_login), ("oAutoUpdate", &mut cfg.auto_update), ("oBackup", &mut cfg.backup), ("oNotify", &mut cfg.notify)] {
+            for (label, v) in [("oOpenAtLogin", &mut cfg.open_at_login), ("oBackup", &mut cfg.backup), ("oNotify", &mut cfg.notify)] {
                 ui.checkbox(v, t(label));
             }
             ui.horizontal(|ui| {

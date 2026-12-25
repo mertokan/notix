@@ -1,6 +1,6 @@
 // `notix --shot <klasor>`: ornek not klasorunde (NOTIX_DIR) ekranlarin PNG'sini kaydedip cikar.
 // Gorsel dogrulama icin; normal kullanimda hic calismaz.
-use super::project::{Edit, MemEdit};
+use super::project::{Edit, MemEdit, Rename};
 use super::{quick, App, Confirm, Screen};
 use eframe::egui;
 use std::path::PathBuf;
@@ -24,7 +24,7 @@ fn look(a: &mut App, lang: &str, theme: &str, accent: &str) {
     a.cfg.lang = lang.into();
     a.cfg.theme = theme.into();
     a.cfg.accent = accent.into();
-    (a.doc, a.guide, a.confirm, a.edit, a.mem_edit) = (None, None, None, None, None);
+    (a.doc, a.guide, a.confirm, a.edit, a.mem_edit, a.rename) = (None, None, None, None, None, None);
     a.settings.open = false;
     a.hit = None;
     a.find.clear();
@@ -48,19 +48,19 @@ const STEPS: &[(&str, Setup)] = &[
     ("today-dark-en", |a| { look(a, "en", "dark", "patina"); a.set_screen(Screen::Today) }),
     ("trash-dark-en", |a| { look(a, "en", "dark", "patina"); a.set_screen(Screen::Trash) }),
     ("settings-dark-en", |a| { look(a, "en", "dark", "patina"); proj(a); a.settings.open = true }),
-    ("doc-dark-en", |a| { look(a, "en", "dark", "patina"); proj(a); a.open_doc("notix") }),
+    ("doc-dark-en", |a| { look(a, "en", "dark", "patina"); proj(a); a.open_doc() }),
     ("search-dark-en", |a| { look(a, "en", "dark", "patina"); proj(a); a.find = "task".into() }),
     ("edit-dark-en", |a| {
         look(a, "en", "dark", "patina");
         proj(a);
         let t = "Bellek panelini yaz @2020-01-01".to_string();
-        a.edit = Some(Edit { i: 6, expect: t.clone(), text: t, fresh: true });
+        a.edit = Some(Edit { slug: "notix".into(), i: 6, expect: t.clone(), text: t, fresh: true });
     }),
     ("memedit-dark-en", |a| {
         look(a, "en", "dark", "patina");
         proj(a);
         let t = a.loaded.as_ref().map(|l| l.mem.text.clone()).unwrap_or_default();
-        a.mem_edit = Some(MemEdit { expect: t.clone(), text: t });
+        a.mem_edit = Some(MemEdit { slug: "notix".into(), expect: t.clone(), text: t });
     }),
     ("confirm-dark-en", |a| {
         look(a, "en", "dark", "patina");
@@ -82,10 +82,20 @@ const STEPS: &[(&str, Setup)] = &[
 impl Driver {
     pub fn from_args() -> Option<Driver> {
         let args: Vec<String> = std::env::args().collect();
-        let i = args.iter().position(|a| a == "--shot")?;
-        let dir = PathBuf::from(args.get(i + 1)?);
-        let _ = std::fs::create_dir_all(&dir);
+        let i = args.iter().position(|a| a == "--shot");
         let selftest = args.iter().any(|a| a == "--selftest");
+        if i.is_none() && !selftest {
+            return None;
+        }
+        let dir = i.and_then(|i| args.get(i + 1)).filter(|d| !d.starts_with("--"));
+        // testler not klasorundeki notix.md'yi yazar: gercek notlara asla dusmesin
+        let env = ["NOTIX_DIR", "NOTIX_HOME"].iter().all(|k| std::env::var_os(k).is_some_and(|v| !v.is_empty()));
+        let (Some(dir), true) = (dir, env) else {
+            eprintln!("NOTIX_DIR=<gecici> NOTIX_HOME=<gecici> notix --shot <klasor> [--selftest]: iki degisken ve klasor zorunlu");
+            std::process::exit(2);
+        };
+        let dir = PathBuf::from(dir);
+        let _ = std::fs::create_dir_all(&dir);
         Some(Driver { dir, step: if selftest { STEPS.len() } else { 0 }, wait: 0, pending: None, t0: std::time::Instant::now(), test: 0, tframe: 0, selftest })
     }
 }
@@ -111,6 +121,8 @@ pub fn step(app: &mut App, ctx: &egui::Context) {
             app.shot = Some(d);
             return;
         }
+        // testlerden kalan taslak cikista soru acmasin
+        (app.edit, app.mem_edit, app.doc) = (None, None, None);
         app.quit(ctx);
         app.shot = Some(d);
         return;
@@ -152,8 +164,17 @@ struct Test {
     check: fn(&mut App) -> bool,
 }
 
+fn click(a: &mut App, pos: egui::Pos2) {
+    a.inject.push(egui::Event::PointerMoved(pos));
+    a.inject.extend([true, false].map(|pressed| egui::Event::PointerButton { pos, button: egui::PointerButton::Primary, pressed, modifiers: egui::Modifiers::NONE }));
+}
+
 fn line_of(a: &App, text: &str) -> usize {
     a.loaded.as_ref().and_then(|l| l.project.items.iter().find(|x| x.text().starts_with(text)).map(|x| x.i())).unwrap_or(0)
+}
+fn edit(a: &mut App, line: &str, text: &str) {
+    let (i, slug) = (line_of(a, line), a.cur.clone().unwrap_or_default());
+    a.edit = Some(Edit { slug, i, expect: line.into(), text: text.into(), fresh: true });
 }
 fn file(a: &App) -> String {
     a.store.read("notix").unwrap_or_default()
@@ -166,7 +187,7 @@ const TESTS: &[Test] = &[
             look(a, "en", "dark", "patina");
             proj(a);
             let i = line_of(a, "future task");
-            a.edit = Some(Edit { i, expect: "future task @2099-12-31".into(), text: "multi".into(), fresh: true });
+            a.edit = Some(Edit { slug: "notix".into(), i, expect: "future task @2099-12-31".into(), text: "multi".into(), fresh: true });
         },
         key: Some((egui::Key::Enter, egui::Modifiers::SHIFT, 10)),
         check: |a| a.edit.as_ref().is_some_and(|e| e.text.contains('\n')) && !file(a).contains("multi"),
@@ -188,7 +209,7 @@ const TESTS: &[Test] = &[
             look(a, "en", "dark", "patina");
             proj(a);
             let i = line_of(a, "future task");
-            a.edit = Some(Edit { i, expect: "future task @2099-12-31".into(), text: "future edited @2099-12-31".into(), fresh: true });
+            a.edit = Some(Edit { slug: "notix".into(), i, expect: "future task @2099-12-31".into(), text: "future edited @2099-12-31".into(), fresh: true });
         },
         key: Some((egui::Key::Enter, egui::Modifiers::NONE, 10)),
         check: |a| a.edit.is_none() && file(a).contains("- [ ] future edited @2099-12-31"),
@@ -197,7 +218,7 @@ const TESTS: &[Test] = &[
         name: "duzenle + Esc vazgecer",
         setup: |a| {
             let i = line_of(a, "future edited");
-            a.edit = Some(Edit { i, expect: "future edited @2099-12-31".into(), text: "SHOULD NOT SAVE".into(), fresh: true });
+            a.edit = Some(Edit { slug: "notix".into(), i, expect: "future edited @2099-12-31".into(), text: "SHOULD NOT SAVE".into(), fresh: true });
         },
         key: Some((egui::Key::Escape, egui::Modifiers::NONE, 10)),
         check: |a| a.edit.is_none() && !file(a).contains("SHOULD NOT SAVE"),
@@ -231,7 +252,7 @@ const TESTS: &[Test] = &[
     Test {
         name: "belge modu 409'da kapanmaz, yazilan kalir",
         setup: |a| {
-            a.open_doc("notix");
+            a.open_doc();
             if let Some(d) = a.doc.as_mut() {
                 d.text.push_str("
 user typed text
@@ -252,7 +273,7 @@ external line
             a.doc = None;
             a.reload(false);
             let t = a.loaded.as_ref().map(|l| l.mem.text.clone()).unwrap_or_default();
-            a.mem_edit = Some(MemEdit { expect: t.clone(), text: "my memory edit".into() });
+            a.mem_edit = Some(MemEdit { slug: "notix".into(), expect: t.clone(), text: "my memory edit".into() });
             let f = file(a).replace("check this later", "AI changed memory");
             std::fs::write(a.store.dir().join("notix.md"), f).ok();
             a.save_mem_for_test();
@@ -285,6 +306,196 @@ external line
         key: Some((egui::Key::Enter, egui::Modifiers::NONE, 10)),
         check: |a| a.confirm.is_none() && !file(a).contains("future edited"),
     },
+    Test {
+        name: "Esc arama kutusunu temizler",
+        setup: |a| {
+            look(a, "en", "dark", "patina");
+            proj(a);
+            a.find = "zzq".into();
+            a.focus_find = true;
+        },
+        key: Some((egui::Key::Escape, egui::Modifiers::NONE, 10)),
+        check: |a| a.find.is_empty(),
+    },
+    Test {
+        name: "bellek editoru tiklaninca acik kalir",
+        setup: |a| {
+            let t = a.loaded.as_ref().map(|l| l.mem.text.clone()).unwrap_or_default();
+            a.mem_edit = Some(MemEdit { slug: "notix".into(), expect: t.clone(), text: t + " taslak" });
+        },
+        key: None,
+        check: |a| {
+            click(a, a.rects["mem"].center());
+            a.mem_edit.is_some()
+        },
+    },
+    Test {
+        name: "bellek editorunde Esc: degismis taslak sorulur, onaylaninca atilir",
+        setup: |_| {},
+        key: Some((egui::Key::Escape, egui::Modifiers::NONE, 10)),
+        check: |a| {
+            let asked = matches!(a.confirm, Some(Confirm::Discard(_))) && a.mem_edit.is_some();
+            if let Some(c) = a.confirm.take() {
+                a.run_confirm(c);
+            }
+            asked && a.mem_edit.is_none() && !file(a).contains("taslak")
+        },
+    },
+    Test {
+        name: "ekleme kutusunda Ctrl+K baglanti ekler, aramaya gitmez",
+        setup: |a| {
+            a.add.text = "etiket".into();
+            a.focus_add_again();
+        },
+        key: Some((egui::Key::K, egui::Modifiers::CTRL, 10)),
+        check: |a| std::mem::take(&mut a.add.text).contains("](https://)"),
+    },
+    Test {
+        name: "ad degistirme kutusu acilir",
+        setup: |a| {
+            a.store.create("Bravo").ok();
+            a.store.create("Charlie").ok();
+            a.open("charlie");
+            a.rename = Some(Rename { slug: "charlie".into(), title: "Charlie".into(), text: "Charlie Two".into(), fresh: true });
+        },
+        key: None,
+        check: |a| a.rename.is_some(),
+    },
+    Test {
+        name: "ad degistirirken baska projeye tiklamak kendi projesini adlandirir",
+        setup: |a| {
+            // liste: notix (acik isi var), bravo, charlie
+            let row = a.rects["projects"].min + egui::vec2(40.0, 32.0 + 15.0);
+            click(a, row);
+        },
+        key: None,
+        check: |a| a.cur.as_deref() == Some("bravo") && a.store.read("bravo").is_ok_and(|t| t == "# Bravo\n\n") && a.store.read("charlie-two").is_ok_and(|t| t.contains("# Charlie Two")),
+    },
+    Test {
+        name: "satir duzenlerken proje degisince kendi projesine kaydedilir",
+        setup: |a| {
+            a.store.add_task("bravo", "line one", notix_core::Kind::Task).ok();
+            a.open("bravo");
+            edit(a, "line one", "line edited");
+            a.open("notix");
+        },
+        key: None,
+        check: |a| a.cur.as_deref() == Some("notix") && a.edit.is_none() && a.store.read("bravo").is_ok_and(|t| t.contains("- [ ] line edited")) && !file(a).contains("line edited"),
+    },
+    Test {
+        name: "kaydedilmemis bellek: gezinme sorar, hicbir projeye yazilmaz",
+        setup: |a| {
+            a.mem_edit = Some(MemEdit { slug: "notix".into(), expect: String::new(), text: "bellek taslagi".into() });
+            a.open("bravo");
+        },
+        key: None,
+        check: |a| {
+            matches!(a.confirm, Some(Confirm::Discard(_)))
+                && a.cur.as_deref() == Some("notix")
+                && a.mem_edit.is_some()
+                && !file(a).contains("bellek taslagi")
+                && a.store.read("bravo").is_ok_and(|t| !t.contains("bellek taslagi"))
+        },
+    },
+    Test {
+        name: "sorudan Esc: taslak ve ekran yerinde kalir",
+        setup: |_| {},
+        key: Some((egui::Key::Escape, egui::Modifiers::NONE, 10)),
+        check: |a| a.confirm.is_none() && a.mem_edit.as_ref().is_some_and(|m| m.text == "bellek taslagi") && a.cur.as_deref() == Some("notix"),
+    },
+    Test {
+        name: "tepsiden cikis kaydedilmemis metinde sorar",
+        setup: |a| a.quit(&egui::Context::default()),
+        key: None,
+        check: |a| !a.quitting && matches!(a.confirm, Some(Confirm::Discard(_))),
+    },
+    Test {
+        name: "soru onaylaninca yarim kalan gezinme tamamlanir",
+        setup: |a| a.open("bravo"),
+        key: Some((egui::Key::Enter, egui::Modifiers::NONE, 10)),
+        check: |a| a.confirm.is_none() && a.mem_edit.is_none() && a.cur.as_deref() == Some("bravo"),
+    },
+    Test {
+        name: "satir 409: yazilan kutuda kalir, kutu tasinan satiri izler",
+        setup: |a| {
+            edit(a, "line edited", "typed text");
+            let f = a.store.read("bravo").unwrap_or_default().replace("- [ ] line edited", "- [ ] ai line\n- [ ] line edited");
+            std::fs::write(a.store.dir().join("bravo.md"), f).ok();
+        },
+        key: Some((egui::Key::Enter, egui::Modifiers::NONE, 10)),
+        check: |a| {
+            let i = line_of(a, "line edited");
+            a.edit.as_ref().is_some_and(|e| e.text == "typed text" && e.i == i) && a.store.read("bravo").is_ok_and(|t| !t.contains("typed text"))
+        },
+    },
+    Test {
+        name: "satir yok olunca yazilan kutuda kalir",
+        setup: |a| {
+            std::fs::write(a.store.dir().join("bravo.md"), "# Bravo\n\n- [ ] ai line\n").ok();
+        },
+        key: Some((egui::Key::Enter, egui::Modifiers::NONE, 10)),
+        check: |a| a.edit.as_ref().is_some_and(|e| e.text == "typed text" && e.i == usize::MAX) && a.store.read("bravo").is_ok_and(|t| t == "# Bravo\n\n- [ ] ai line\n"),
+    },
+    Test {
+        name: "satirsiz kalan kutu odakta, Esc kapatir",
+        setup: |_| {},
+        key: Some((egui::Key::Escape, egui::Modifiers::NONE, 10)),
+        check: |a| a.edit.is_none(),
+    },
+    Test {
+        name: "satir duzenlerken Belge: once satir kaydedilir, expect bayatlamaz",
+        setup: |a| {
+            edit(a, "ai line", "ai edited");
+            a.open_doc();
+        },
+        key: None,
+        check: |a| a.store.read("bravo").is_ok_and(|t| t.contains("ai edited") && a.doc.as_ref().is_some_and(|d| d.expect == t)),
+    },
+    Test {
+        name: "belge acikken gezinme: degismemis belge kapanir, degismis belge sorar",
+        setup: |a| {
+            a.open("notix");
+            let closed = a.doc.is_none();
+            a.open_doc();
+            if let Some(d) = a.doc.as_mut().filter(|_| closed) {
+                d.text.push_str("belge taslagi");
+            }
+            a.set_screen(Screen::Today);
+        },
+        key: None,
+        check: |a| {
+            let asked = matches!(a.confirm.take(), Some(Confirm::Discard(_)));
+            asked && a.screen == Screen::Project && a.doc.take().is_some_and(|d| d.text.ends_with("belge taslagi"))
+        },
+    },
+    Test {
+        name: "hizli ekleme kisayolu tek harfi kabul etmez",
+        setup: |a| a.settings.cap = Some("quickAdd"),
+        key: Some((egui::Key::N, egui::Modifiers::NONE, 10)),
+        check: |a| a.settings.cap.take().is_some() && a.cfg.quick_add == crate::config::Config::default().quick_add,
+    },
+    Test {
+        name: "okuma hatasi acik projeyi kapatmaz, toast gelir",
+        setup: |a| {
+            a.open("bravo");
+            // dosya yerine klasor: okuma NotFound disinda bir hata verir
+            let f = a.store.dir().join("bravo.md");
+            std::fs::remove_file(&f).and_then(|()| std::fs::create_dir(&f)).ok();
+            a.clear_toast();
+            a.reload(true);
+        },
+        key: None,
+        check: |a| a.loaded.is_some() && a.cur.as_deref() == Some("bravo") && a.toast_text().is_some(),
+    },
+    Test {
+        name: "dosya silinince karsilama ekranina donulur",
+        setup: |a| {
+            std::fs::remove_dir(a.store.dir().join("bravo.md")).ok();
+            a.reload(true);
+        },
+        key: None,
+        check: |a| a.screen == Screen::Welcome && a.loaded.is_none(),
+    },
 ];
 
 /// true: testler suruyor. Her testte: kur → 8 kare bekle (odak oturur) → tus → 4 kare → kontrol.
@@ -296,7 +507,7 @@ fn run_tests(app: &mut App, d: &mut Driver) -> bool {
     d.tframe += 1;
     if let Some((k, m, at)) = t.key {
         if d.tframe == at {
-            app.inject = Some((k, m));
+            app.inject.extend([true, false].map(|pressed| egui::Event::Key { key: k, physical_key: Some(k), pressed, repeat: false, modifiers: m }));
         }
     }
     if d.tframe == 16 {

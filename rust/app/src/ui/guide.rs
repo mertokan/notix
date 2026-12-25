@@ -53,7 +53,7 @@ pub fn show(app: &mut App, ctx: &egui::Context) {
             if y + size.y > screen.bottom() - m {
                 y = h.top() - size.y - m;
             }
-            area.anchor(Align2::LEFT_TOP, vec2(x.clamp(m, screen.right() - size.x - m), y.clamp(m, screen.bottom() - size.y - m)))
+            area.anchor(Align2::LEFT_TOP, vec2(x.clamp(m, (screen.right() - size.x - m).max(m)), y.clamp(m, (screen.bottom() - size.y - m).max(m))))
         }
         None => area,
     };

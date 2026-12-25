@@ -13,14 +13,17 @@ use notix_core::Store;
 fn main() -> eframe::Result {
     let cfg = Config::load();
     let store = Store::new(notes_dir(&cfg));
+    // --mcp'den once: ajan yazimlari da "yedek kapali" ayarina uysun
+    store.set_backup(cfg.backup);
     if std::env::args().nth(1).as_deref() == Some("--mcp") {
         mcp::run(&store);
         return Ok(());
     }
-    if !desktop::Desktop::single_instance() {
+    // --shot kendi NOTIX_HOME/NOTIX_DIR'iyle calisir; acik duran gercek uygulamaya takilmasin
+    let shot = std::env::args().any(|a| a == "--shot");
+    if !shot && !desktop::Desktop::single_instance() {
         return Ok(());
     }
-    store.set_backup(cfg.backup);
     let opts = eframe::NativeOptions {
         viewport: eframe::egui::ViewportBuilder::default()
             .with_title("Notix")

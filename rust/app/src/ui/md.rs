@@ -188,6 +188,8 @@ pub fn rich(ui: &mut egui::Ui, r: Rendered, width: f32) -> (egui::Response, Opti
             if resp.clicked() {
                 url = Some(u.clone());
             }
+            // etiket baska bir adres gibi yazilabilir: gercek adres gorunsun
+            resp.clone().on_hover_text_at_pointer(u);
         }
     }
     (resp, url)
