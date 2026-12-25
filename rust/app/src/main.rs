@@ -46,6 +46,10 @@ fn main() -> eframe::Result {
         ..Default::default()
     };
     let r = eframe::run_native("notix", opts, Box::new(move |cc| Ok(Box::new(ui::App::new(cc, store, cfg)))));
-    update::relaunch_if_asked();
+    // "guncelle" ile kapandiysa yeni exe'yi baslat
+    if let Some(exe) = update::relaunch_exe() {
+        desktop::Desktop::release_instance();
+        let _ = std::process::Command::new(exe).spawn();
+    }
     r
 }

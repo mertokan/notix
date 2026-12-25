@@ -113,7 +113,14 @@ fn fetch_and_swap(v: &str, name: &str, ext: &str, exe: &Path, work: &Path) -> Re
     }
     // calisan exe silinemez ama tasinabilir; yenisi yerlesmezse eskisi geri konur
     let old = exe.with_extension("old");
-    let _ = std::fs::remove_file(&old);
+    // onceki guncellemenin notix.old'u hala calisiyor olabilir (acik --mcp sunuculari): o da silinemez,
+    // bos bir ada cekilir; calismayan eski kopyalar sonraki kurulumda temizlenir
+    let stale = |n: u32| exe.with_extension(format!("old-{n}"));
+    (0..50).for_each(|n| drop(std::fs::remove_file(stale(n))));
+    if std::fs::remove_file(&old).is_err() && old.exists() {
+        let free = (0..50).map(stale).find(|p| !p.exists()).ok_or("eski kopyalar temizlenemedi")?;
+        std::fs::rename(&old, free).map_err(|_| "eski kopya tasinamadi")?;
+    }
     std::fs::rename(exe, &old).map_err(|_| "eski exe tasinamadi")?;
     if std::fs::rename(&new, exe).is_err() {
         let _ = std::fs::rename(&old, exe);
@@ -128,11 +135,9 @@ pub fn relaunch_on_exit() {
     RELAUNCH.store(true, Ordering::SeqCst);
 }
 
-/// main'de, pencere kapandiktan sonra. `--restarted`: yeni ornek, eskisinin tek-ornek kilidini birakmasini bekler.
-pub fn relaunch_if_asked() {
-    if let Some(exe) = SWAPPED.get().filter(|_| RELAUNCH.load(Ordering::SeqCst)) {
-        let _ = Command::new(exe).arg("--restarted").spawn();
-    }
+/// main'de, pencere kapandiktan sonra: baslatilacak yeni exe (kurulum yapildi ve cikis onun icinse).
+pub fn relaunch_exe() -> Option<&'static PathBuf> {
+    SWAPPED.get().filter(|_| RELAUNCH.load(Ordering::SeqCst))
 }
 
 fn newer(a: &str, b: &str) -> bool {

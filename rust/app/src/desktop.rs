@@ -225,29 +225,29 @@ fn send(tx: &Sender<Event>, ctx: &Context, e: Event) {
     ctx.request_repaint();
 }
 
+thread_local! {
+    // Kilit process omru boyunca tutulur (main thread'i); yalniz yeniden baslatmadan once birakilir.
+    static LOCK: std::cell::RefCell<Option<single_instance::SingleInstance>> = const { std::cell::RefCell::new(None) };
+}
+
 impl Desktop {
+    /// Guncellemeden sonra yeni ornegi baslatmadan once: Linux'ta kilit soketi cocuga miras kalir,
+    /// birakilmazsa yeni ornek kendini ikinci sanip kapanir.
+    pub fn release_instance() {
+        LOCK.with(|l| l.borrow_mut().take());
+    }
+
     /// main'de, eframe baslamadan once: false = baska ornek calisiyor (ona ShowWindow iletildi), cik.
     pub fn single_instance() -> bool {
-        // Kilit process omru boyunca tutulmali; Drop'u bilerek calistirmiyoruz.
-        // guncellemeden sonra yeniden baslatma: eski ornek kapanip kilidi birakana kadar bekle
-        let mut tries = if std::env::args().any(|a| a == "--restarted") { 50 } else { 1 };
-        let lock = loop {
-            let lock = match single_instance::SingleInstance::new("notix-rs") {
-                Ok(l) => l,
-                Err(_) => return true, // kilit kurulamadiysa acilisi engelleme
-            };
-            tries -= 1;
-            if lock.is_single() {
-                break lock;
-            }
-            if tries == 0 {
-                signal_existing();
-                return false;
-            }
-            drop(lock);
-            std::thread::sleep(Duration::from_millis(100));
+        let lock = match single_instance::SingleInstance::new("notix-rs") {
+            Ok(l) => l,
+            Err(_) => return true, // kilit kurulamadiysa acilisi engelleme
         };
-        std::mem::forget(lock);
+        if !lock.is_single() {
+            signal_existing();
+            return false;
+        }
+        LOCK.with(|l| *l.borrow_mut() = Some(lock));
         if let Ok(l) = TcpListener::bind("127.0.0.1:0") {
             if let Ok(a) = l.local_addr() {
                 let _ = std::fs::create_dir_all(Config::home());
