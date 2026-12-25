@@ -233,6 +233,15 @@ fn cop_kutusu_geri_alma_ad_cakismasi_ve_kalici_silme() {
 }
 
 #[test]
+fn cop_kutusunda_okunamayan_girdi_digerlerini_dusurmez() {
+    let s = store();
+    let a = s.create("Silinen").unwrap();
+    s.remove(&a).unwrap();
+    fs::create_dir_all(s.dir().join(".trash").join("klasor.md")).unwrap();
+    assert_eq!(s.trash().unwrap().len(), 1);
+}
+
+#[test]
 fn proje_silme_trash_e_tasima() {
     let s = store();
     let slug = s.create("Gecici").unwrap();
@@ -282,6 +291,25 @@ fn baska_projeye_tasima_kaynaktan_gider_hedefe_girer() {
     let e = s.move_to_project(&b, 1, "olmayan-proje", Some("tasinacak is")).unwrap_err();
     assert_eq!((e.status(), e.message.as_str()), (404, "hedef proje yok"));
     assert_eq!(s.move_to_project(&b, 1, &b, None).unwrap_err().message, "ayni proje");
+}
+
+#[test]
+fn utf8_olmayan_dosya_okunur_ama_degistirilmez_tasima_satiri_kaybetmez() {
+    let s = store();
+    let (a, b) = (s.create("Kaynak").unwrap(), s.create("Bozuk").unwrap());
+    s.add_task(&a, "tasinacak is", Kind::Task).unwrap();
+    // Windows-1254 ile kaydedilmis dosya: 0xFE ('ş') utf-8 degil
+    let bozuk = b"# Bozuk\n\n- [ ] i\xFE\n".to_vec();
+    fs::write(s.dir().join("bozuk.md"), &bozuk).unwrap();
+    assert_eq!(tasks(&s, &b).len(), 1); // okuma calisir
+    assert_eq!(s.update_task(&b, 2, upd(None, Some(true), None)).unwrap_err().message, "gecersiz dosya");
+    assert_eq!(s.add_task(&b, "yeni", Kind::Task).unwrap_err().status(), 400);
+    assert_eq!(s.write(&b, "x", Some("y")).unwrap_err().message, "gecersiz dosya");
+    // hedefe yazilamadi: satir kaynakta duruyor
+    let i = tasks(&s, &a)[0].0;
+    assert_eq!(s.move_to_project(&a, i, &b, Some("tasinacak is")).unwrap_err().message, "gecersiz dosya");
+    assert_eq!(tasks(&s, &a).len(), 1);
+    assert_eq!(fs::read(s.dir().join("bozuk.md")).unwrap(), bozuk);
 }
 
 #[test]

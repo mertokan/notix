@@ -3,6 +3,7 @@
 const fs = require('node:fs')
 const path = require('node:path')
 const { execFile } = require('node:child_process')
+const { isUtf8 } = require('node:buffer')
 
 const DIR = process.env.NOTIX_DIR || path.join(__dirname, 'notes')
 const TRASH = path.join(DIR, '.trash')
@@ -45,7 +46,9 @@ function yedekle() {
 }
 
 const readLines = (slug) => fs.readFileSync(file(slug), 'utf8').split(/\r?\n/)
-const writeLines = (slug, lines) => { fs.writeFileSync(file(slug), lines.join('\n')); yedekle() }
+// Satirlar kayipli okunur: utf-8 olmayan dosyayi geri yazmak okunamayan baytlari kalici bozar.
+const duzenlenebilir = (slug) => { if (!isUtf8(fs.readFileSync(file(slug)))) throw bad(400, 'gecersiz dosya') }
+const writeLines = (slug, lines) => { duzenlenebilir(slug); fs.writeFileSync(file(slug), lines.join('\n')); yedekle() }
 
 // Girinti = ic ice madde. Ekranda da girintili gorunsun diye disari veriliyor.
 const girinti = (s) => /^[\t ]*/.exec(s)[0].replace(/\t/g, '  ').length
@@ -178,10 +181,12 @@ function moveToProject(slug, i, hedef, expect) {
   if (!fs.existsSync(file(hedef))) throw bad(404, 'hedef proje yok')
   const lines = readLines(slug)
   gorevSatiri(lines, i, expect)
+  duzenlenebilir(slug)
   const satir = lines[i].trimStart()
+  // once hedefe yaz: ikinci yazim patlarsa satir kaybolmaz, en kotu iki yerde kalir
+  ekle(hedef, [satir])
   lines.splice(i, 1)
   writeLines(slug, lines)
-  ekle(hedef, [satir])
   return hedef
 }
 
@@ -297,6 +302,7 @@ const read = (slug) => fs.readFileSync(file(slug), 'utf8')
 // yazdiysa uymaz ve 409 doner; yazdiklarini ezmeyiz.
 function write(slug, text, expect) {
   if (typeof text !== 'string') throw bad(400, 'icerik metin olmali')
+  if (expect != null) duzenlenebilir(slug)
   if (expect != null && read(slug) !== expect) throw bad(409, 'dosya arada degismis')
   fs.writeFileSync(file(slug), text.replace(/\r\n/g, '\n'))
   yedekle()

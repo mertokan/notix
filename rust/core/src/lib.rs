@@ -302,7 +302,16 @@ impl Store {
         Ok(text::split_lines(&self.read(slug)?))
     }
 
+    // Satirlar kayipli okunur: utf-8 olmayan dosyayi geri yazmak okunamayan baytlari kalici bozar.
+    fn editable(&self, slug: &str) -> Result<()> {
+        if std::str::from_utf8(&fs::read(self.file(slug)?)?).is_err() {
+            return Err(bad(Code::BadRequest, "gecersiz dosya"));
+        }
+        Ok(())
+    }
+
     fn write_lines(&self, slug: &str, lines: &[String]) -> Result<()> {
+        self.editable(slug)?;
         fs::write(self.file(slug)?, join(lines))?;
         self.backup.touch();
         Ok(())
@@ -334,14 +343,13 @@ impl Store {
         Ok(Project { slug: slug.into(), title, items })
     }
 
-    fn md_slugs(&self) -> Vec<String> {
-        fs::read_dir(&self.dir)
-            .into_iter()
-            .flatten()
+    // Klasor okunamiyorsa hata doner (store.js'teki readdirSync gibi): "proje yok" sanilmasin.
+    fn md_slugs(&self) -> Result<Vec<String>> {
+        Ok(fs::read_dir(&self.dir)?
             .flatten()
             .filter(|e| e.path().is_file())
             .filter_map(|e| e.file_name().into_string().ok()?.strip_suffix(".md").map(String::from))
-            .collect()
+            .collect())
     }
 
     pub fn list(&self) -> Result<Vec<Summary>> {
@@ -349,7 +357,7 @@ impl Store {
         // store.js bozuk adli bir .md'de (orn. README.md) butun listeyi 400'le dusuruyordu;
         // burada gecersiz adli dosya atlanir — uygulama acilsin.
         let mut out: Vec<Summary> = self
-            .md_slugs()
+            .md_slugs()?
             .iter()
             .filter_map(|s| self.parse(s).ok())
             .map(|p| {
@@ -390,11 +398,13 @@ impl Store {
             if !file.ends_with(".md") {
                 continue;
             }
-            let raw = String::from_utf8_lossy(&fs::read(e.path())?).into_owned();
+            // tek okunamayan girdi (klasor, kilitli dosya) cop kutusunun tamamini dusurmesin
+            let Ok(bytes) = fs::read(e.path()) else { continue };
+            let raw = String::from_utf8_lossy(&bytes).into_owned();
             let lines = text::split_lines(&raw);
             let tasks: Vec<bool> = lines.iter().filter_map(|l| text::task(l)).map(|t| t.done).collect();
             let done = tasks.iter().filter(|d| **d).count();
-            let at = e.metadata()?.modified()?.duration_since(UNIX_EPOCH).map(|d| d.as_secs_f64() * 1000.0).unwrap_or(0.0);
+            let at = e.metadata().and_then(|m| m.modified()).ok().and_then(|t| t.duration_since(UNIX_EPOCH).ok()).map_or(0.0, |d| d.as_secs_f64() * 1000.0);
             let title = lines.iter().find_map(|l| text::heading(l)).map(|(_, t)| t.to_string()).unwrap_or_else(|| file.clone());
             out.push(TrashEntry { file, title, at, open: tasks.len() - done, done });
         }
@@ -537,10 +547,12 @@ impl Store {
         }
         let mut lines = self.read_lines(slug)?;
         Self::task_at(&lines, i, expect)?;
+        self.editable(slug)?;
         let satir = lines[i].trim_start_matches(text::is_ws).to_string();
+        // once hedefe yaz: ikinci yazim patlarsa satir kaybolmaz, en kotu iki yerde kalir
+        self.insert(target, vec![satir])?;
         lines.remove(i);
         self.write_lines(slug, &lines)?;
-        self.insert(target, vec![satir])?;
         Ok(target.to_string())
     }
 
@@ -608,7 +620,7 @@ impl Store {
     pub fn export_all(&self) -> Result<BTreeMap<String, String>> {
         fs::create_dir_all(&self.dir)?;
         let mut out = BTreeMap::new();
-        for s in self.md_slugs() {
+        for s in self.md_slugs()? {
             out.insert(s.clone(), String::from_utf8_lossy(&fs::read(self.dir.join(format!("{s}.md")))?).into_owned());
         }
         Ok(out)
@@ -680,6 +692,7 @@ impl Store {
     /// Belge modu: expect = duzenlemeye baslandigi andaki icerik; arada degistiyse 409.
     pub fn write(&self, slug: &str, body: &str, expect: Option<&str>) -> Result<()> {
         if let Some(e) = expect {
+            self.editable(slug)?;
             if self.read(slug)? != e {
                 return Err(bad(Code::Conflict, "dosya arada degismis"));
             }

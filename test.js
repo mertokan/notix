@@ -254,6 +254,23 @@ test('baska projeye tasima: kaynaktan gider, hedefe girer', () => {
   assert.throws(() => store.moveToProject(b, 1, 'olmayan-proje', 'tasinacak is'), /hedef proje yok/)
 })
 
+test('utf-8 olmayan dosya okunur ama degistirilmez; tasima satiri kaybetmez', () => {
+  const a = store.create('Utf Kaynak')
+  const b = store.create('Bozuk')
+  store.addTask(a, 'tasinacak is')
+  // Windows-1254 ile kaydedilmis dosya: 0xFE ('ş') utf-8 degil
+  const bozuk = Buffer.from('# Bozuk\n\n- [ ] i\xFE\n', 'latin1')
+  fs.writeFileSync(path.join(store.DIR, 'bozuk.md'), bozuk)
+  assert.equal(store.parse(b).items.filter((x) => x.kind === 'task').length, 1)
+  assert.throws(() => store.updateTask(b, 2, { done: true }), /gecersiz dosya/)
+  assert.throws(() => store.addTask(b, 'yeni'), /gecersiz dosya/)
+  assert.throws(() => store.write(b, 'x', 'y'), /gecersiz dosya/)
+  const i = store.parse(a).items.find((x) => x.kind === 'task').i
+  assert.throws(() => store.moveToProject(a, i, b, 'tasinacak is'), /gecersiz dosya/)
+  assert.equal(store.parse(a).items.filter((x) => x.kind === 'task').length, 1)
+  assert.deepEqual(fs.readFileSync(path.join(store.DIR, 'bozuk.md')), bozuk)
+})
+
 test('bugun: tarihi gelmis acik isler, gelecektekiler haric', () => {
   const slug = store.create('Tarihli')
   store.addTask(slug, 'gecmis is @2020-01-01')
