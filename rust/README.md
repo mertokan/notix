@@ -26,6 +26,13 @@ Esdegerlik testleri `node`'u cagirir: ayni girdi dosyalarinda `store.js` ile Rus
 karsilastirilir, ve kokteki `mcp.test.js` degistirilmeden Rust binary'sine karsi kosar
 (`app/tests/mcp-js-wrapper.js`).
 
+## Guncelleme
+
+Acilista (ayardan kapatilabilir) ve Ayarlar'daki "Guncellemeleri denetle" ile GitHub'daki son surume
+bakar. Yeni surum varsa "guncelle" onu indirir, `notix` dosyasini degistirir ve yeniden baslar; eski
+dosya yaninda `notix.old` olarak kalir (geri donmek icin adini geri cevir). Kendiliginden kurmaz.
+Pencere acmadan: `notix --update`. Sistemdeki `curl` ve `tar` kullanilir.
+
 ## MCP ayari (Claude Desktop / Claude Code)
 
 `NOTIX_DIR` not klasorudur; verilmezse `Belgeler/Notix`.

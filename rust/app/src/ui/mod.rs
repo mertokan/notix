@@ -13,6 +13,7 @@ mod w;
 
 use crate::config::Config;
 use crate::desktop::{Desktop, Event};
+use crate::update::Check;
 use eframe::egui::{self, vec2, Align, Align2, Key, Modifiers, Rect, Stroke};
 use i18n::I18n;
 use notix_core::{Due, Hit, Memory, Project, Store, Summary, TrashEntry};
@@ -57,6 +58,14 @@ pub struct App {
     pub quick_shot_pending: bool,
     /// --selftest: bir sonraki kareye verilecek olaylar
     pub inject: Vec<egui::Event>,
+    /// denetimin buldugu yeni surum ("0.4.2")
+    pub update: Option<String>,
+    /// denetimi kullanici istedi: "guncel" / "denetlenemedi" de soylenir
+    pub update_asked: bool,
+    /// "guncelle" suruyor (indirme)
+    pub updating: bool,
+    /// yeni exe yerinde, yeniden baslatma bekliyor
+    pub installed: bool,
     quitting: bool,
     visible: bool,
 
@@ -217,6 +226,10 @@ impl App {
             shot,
             quick_shot_pending: false,
             inject: vec![],
+            update: None,
+            update_asked: false,
+            updating: false,
+            installed: false,
         };
         app.refresh_lists();
         if app.shot.is_none() {
@@ -224,6 +237,10 @@ impl App {
                 app.open(s.trim());
             }
             app.guide = (!flag("guide-seen")).then_some(0);
+            // --shot disinda: testler aga cikmasin
+            if app.cfg.auto_update {
+                app.desktop.check_update();
+            }
         }
         app
     }
@@ -507,6 +524,37 @@ impl App {
         self.rects.insert(name, r);
     }
 
+    /// Acilistaki denetim yalniz yeni surumu soyler; kullanici istediyse "guncel" / "denetlenemedi" de.
+    pub fn on_update(&mut self, c: Check) {
+        let asked = std::mem::take(&mut self.update_asked);
+        match c {
+            Check::New(v) => {
+                self.say(self.tf("updateAvail", &[("v", &v)]));
+                self.update = Some(v);
+            }
+            Check::Current if asked => self.say(self.t("upToDate")),
+            Check::Failed if asked => self.say(self.t("updateFailed")),
+            _ => {}
+        }
+    }
+
+    /// Kurulum bitti: yeni exe ile yeniden baslar. Kaydedilmemis metin varsa kapatmaz, sonraki acilisa birakir.
+    pub fn on_installed(&mut self, ok: bool, ctx: &egui::Context) {
+        self.updating = false;
+        if !ok {
+            return self.say(self.t("installFailed"));
+        }
+        self.installed = true;
+        self.commit_edit();
+        self.commit_rename();
+        if self.unsaved() {
+            self.say(self.t("restartNote"));
+        } else {
+            crate::update::relaunch_on_exit();
+            self.quit(ctx);
+        }
+    }
+
     fn handle_events(&mut self, ctx: &egui::Context) {
         while let Ok(ev) = self.desktop.rx.try_recv() {
             match ev {
@@ -520,6 +568,8 @@ impl App {
                 Event::QuickAdd => {
                     quick::open(self, ctx);
                 }
+                Event::Update(c) => self.on_update(c),
+                Event::Installed(ok) => self.on_installed(ok, ctx),
                 Event::FileChanged(slug) => {
                     if self.cur.as_deref() == Some(slug.as_str()) && !self.busy() {
                         self.reload(true);

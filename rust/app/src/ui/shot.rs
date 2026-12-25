@@ -2,6 +2,7 @@
 // Gorsel dogrulama icin; normal kullanimda hic calismaz.
 use super::project::{Edit, MemEdit, Rename};
 use super::{quick, App, Confirm, Screen};
+use crate::update::Check;
 use eframe::egui;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -48,6 +49,7 @@ const STEPS: &[(&str, Setup)] = &[
     ("today-dark-en", |a| { look(a, "en", "dark", "patina"); a.set_screen(Screen::Today) }),
     ("trash-dark-en", |a| { look(a, "en", "dark", "patina"); a.set_screen(Screen::Trash) }),
     ("settings-dark-en", |a| { look(a, "en", "dark", "patina"); proj(a); a.settings.open = true }),
+    ("settings-update-en", |a| { look(a, "en", "dark", "patina"); proj(a); a.update = Some("9.9.9".into()); a.settings.open = true }),
     ("doc-dark-en", |a| { look(a, "en", "dark", "patina"); proj(a); a.open_doc() }),
     ("search-dark-en", |a| { look(a, "en", "dark", "patina"); proj(a); a.find = "task".into() }),
     ("edit-dark-en", |a| {
@@ -495,6 +497,41 @@ external line
         },
         key: None,
         check: |a| a.screen == Screen::Welcome && a.loaded.is_none(),
+    },
+    Test {
+        name: "guncelleme: yeni surum toast + durum; acilis denetimi sessiz, elle denetim 'guncel' der",
+        setup: |a| {
+            a.clear_toast();
+            a.on_update(Check::New("9.9.9".into()));
+        },
+        key: None,
+        check: |a| {
+            let yeni = a.update.as_deref() == Some("9.9.9") && a.toast_text().is_some_and(|t| t.contains("9.9.9"));
+            a.clear_toast();
+            a.on_update(Check::Current);
+            let sessiz = a.toast_text().is_none();
+            a.update_asked = true;
+            a.on_update(Check::Current);
+            yeni && sessiz && !a.update_asked && a.toast_text() == Some(a.t("upToDate"))
+        },
+    },
+    Test {
+        name: "guncelleme kurulumu: hata toast verir; kaydedilmemis metin varken uygulama kapanmaz",
+        setup: |a| {
+            a.updating = true;
+            a.on_installed(false, &egui::Context::default());
+        },
+        key: None,
+        check: |a| {
+            let hata = !a.updating && !a.installed && a.toast_text() == Some(a.t("installFailed"));
+            a.store.create("Delta").ok();
+            a.open("delta");
+            a.mem_edit = Some(MemEdit { slug: "delta".into(), text: "taslak".into(), expect: String::new() });
+            a.on_installed(true, &egui::Context::default());
+            let bekler = a.installed && !a.quitting && a.mem_edit.is_some() && a.toast_text() == Some(a.t("restartNote"));
+            (a.installed, a.mem_edit) = (false, None);
+            hata && bekler
+        },
     },
 ];
 

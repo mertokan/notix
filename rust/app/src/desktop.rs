@@ -31,6 +31,10 @@ pub enum Event {
     Quit,
     /// not klasorunde <slug>.md degisti (Notix'in kendisi ya da disaridan AI/editor)
     FileChanged(String),
+    /// guncelleme denetiminin sonucu (acilista ya da ayarlardaki dugmeyle)
+    Update(crate::update::Check),
+    /// "guncelle" bitti: true = yeni exe yerinde
+    Installed(bool),
 }
 
 pub struct Desktop {
@@ -225,14 +229,24 @@ impl Desktop {
     /// main'de, eframe baslamadan once: false = baska ornek calisiyor (ona ShowWindow iletildi), cik.
     pub fn single_instance() -> bool {
         // Kilit process omru boyunca tutulmali; Drop'u bilerek calistirmiyoruz.
-        let lock = match single_instance::SingleInstance::new("notix-rs") {
-            Ok(l) => l,
-            Err(_) => return true, // kilit kurulamadiysa acilisi engelleme
+        // guncellemeden sonra yeniden baslatma: eski ornek kapanip kilidi birakana kadar bekle
+        let mut tries = if std::env::args().any(|a| a == "--restarted") { 50 } else { 1 };
+        let lock = loop {
+            let lock = match single_instance::SingleInstance::new("notix-rs") {
+                Ok(l) => l,
+                Err(_) => return true, // kilit kurulamadiysa acilisi engelleme
+            };
+            tries -= 1;
+            if lock.is_single() {
+                break lock;
+            }
+            if tries == 0 {
+                signal_existing();
+                return false;
+            }
+            drop(lock);
+            std::thread::sleep(Duration::from_millis(100));
         };
-        if !lock.is_single() {
-            signal_existing();
-            return false;
-        }
         std::mem::forget(lock);
         if let Ok(l) = TcpListener::bind("127.0.0.1:0") {
             if let Ok(a) = l.local_addr() {
@@ -395,6 +409,24 @@ impl Desktop {
         }
         #[cfg(not(all(unix, not(target_os = "macos"))))]
         let _ = n.show();
+    }
+
+    /// Aga cikar, arayuzu bekletmesin diye ayri thread; sonuc Event::Update ile gelir.
+    pub fn check_update(&self) {
+        let (tx, ctx) = (self.tx.clone(), self.ctx.clone());
+        std::thread::spawn(move || send(&tx, &ctx, Event::Update(crate::update::check())));
+    }
+
+    /// Surumu indirip exe'yi degistirir (saniyeler surer, ayri thread); sonuc Event::Installed ile gelir.
+    pub fn install_update(&self, v: String) {
+        let (tx, ctx) = (self.tx.clone(), self.ctx.clone());
+        std::thread::spawn(move || {
+            let r = crate::update::install(&v);
+            if let Err(e) = r {
+                eprintln!("notix: guncelleme: {e}");
+            }
+            send(&tx, &ctx, Event::Installed(r.is_ok()));
+        });
     }
 
     /// Sistem klasor secme penceresi (iptal = None).

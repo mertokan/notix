@@ -598,7 +598,8 @@ function showKeys() {
         keys.dir ? el('button', { className: 'link', textContent: t('defaultDir'), onclick: () => saveOpt('dir', '').then((r) => { dirNote = !!r; showKeys() }) }) : null),
       dirNote ? el('p', { className: 'hint', textContent: t('restartNote') }) : null,
       el('p', { className: 'hint' }, t('version', { v: info.version || '?' }),
-        ...(update?.available ? [' · ', el('a', { href: update.url, target: '_blank', textContent: t('newVersion', { v: update.latest }) })] : [])),
+        ' · ', update?.available ? el('a', { href: update.url, target: '_blank', textContent: t('newVersion', { v: update.latest }) })
+          : el('button', { className: 'link', type: 'button', textContent: t('checkUpdate'), onclick: () => checkUpdate(true) })),
     ] : []),
 
     el('h3', { textContent: t('ai') }),
@@ -635,9 +636,11 @@ async function pickDir() {
 }
 
 // ponytail: sadece haber verir; indirip kurma electron-updater ile sonra.
-async function checkUpdate() {
+async function checkUpdate(elle) {
   update = await api('/update').catch(() => null)
   if (update?.available) say(t('updateAvail', { v: update.latest }))
+  else if (elle) say(t(update ? 'upToDate' : 'updateFailed')) // acilistaki denetim sessiz kalir
+  if (elle) showKeys()
 }
 
 $('help').onclick = showKeys

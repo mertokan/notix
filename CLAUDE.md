@@ -134,6 +134,11 @@ koşar. Sürüm numarası `package.json` ile `rust/Cargo.toml`'da aynı tutulur 
 karşılaştırılıyor). HTTP API yok (Electron'da arayüzle sunucu arasındaki köprüydü); ajanlar
 `notix --mcp` kullanır. Arayüzü doğrulama: `NOTIX_DIR=<geçici> NOTIX_HOME=<geçici> notix --shot <klasör> [--selftest]`
 (ikisi verilmezse çalışmaz: selftest not klasöründeki `notix.md`'yi yazar).
+Güncelleme (`update.rs`): denetim `server.js`'tekiyle aynı adresi sorar; ayarlardaki "güncelle"
+(ya da `notix --update`) release dosyasını indirip çalışan exe'nin yerine koyar, eskisi `notix.old`
+kalır, sonra yeniden başlar. Kendiliğinden kurmaz. HTTP/arşiv crate'i yok: işletim sisteminin
+`curl` ve `tar`'ı çağrılır; indirme adresi API cevabından değil sabit release adresinden kurulur
+(`--shot` altında ağa çıkılmaz). Electron tarafı yalnız haber verir.
 Release: `v*` etiketi Electron ve Rust derlemelerini aynı taslak release'e yükler.
 
 ## Bağımlılıklar

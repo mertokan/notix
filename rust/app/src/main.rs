@@ -6,6 +6,7 @@ mod config;
 mod desktop;
 mod mcp;
 mod ui;
+mod update;
 
 use config::{notes_dir, Config};
 use notix_core::Store;
@@ -19,6 +20,19 @@ fn main() -> eframe::Result {
         mcp::run(&store);
         return Ok(());
     }
+    // pencere acmadan denetle ve kur (betikler icin); cikis kodu 1 = denetlenemedi ya da kurulamadi
+    if std::env::args().nth(1).as_deref() == Some("--update") {
+        let r = match update::check() {
+            update::Check::New(v) => update::install(&v).map(|_| v),
+            update::Check::Current => Ok(env!("CARGO_PKG_VERSION").to_string()),
+            update::Check::Failed => Err("denetlenemedi"),
+        };
+        match &r {
+            Ok(v) => println!("{v}"),
+            Err(e) => eprintln!("notix: {e}"),
+        }
+        std::process::exit(r.is_err() as i32);
+    }
     // --shot kendi NOTIX_HOME/NOTIX_DIR'iyle calisir; acik duran gercek uygulamaya takilmasin
     let shot = std::env::args().any(|a| a == "--shot");
     if !shot && !desktop::Desktop::single_instance() {
@@ -31,5 +45,7 @@ fn main() -> eframe::Result {
             .with_min_inner_size([420.0, 300.0]),
         ..Default::default()
     };
-    eframe::run_native("notix", opts, Box::new(move |cc| Ok(Box::new(ui::App::new(cc, store, cfg)))))
+    let r = eframe::run_native("notix", opts, Box::new(move |cc| Ok(Box::new(ui::App::new(cc, store, cfg)))));
+    update::relaunch_if_asked();
+    r
 }

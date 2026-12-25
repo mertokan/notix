@@ -61,6 +61,7 @@ pub fn show(app: &mut App, ctx: &egui::Context) {
     let mut cfg = app.cfg.clone();
     let (mut cap, mut dir_note, copied) = (app.settings.cap, app.settings.dir_note, app.settings.mcp_copied);
     let (mut close, mut again, mut pick, mut copy_mcp) = (false, false, false, false);
+    let (mut check, mut page, mut install) = (false, false, false);
     let sys = theme::dark_system(ctx);
     let max_h = (ctx.content_rect().height() - 90.0).clamp(200.0, 640.0);
     let frame = egui::Frame::new().fill(p.panel).stroke(Stroke::new(1.0, p.rule)).corner_radius(10.0).inner_margin(Margin::symmetric(20, 18));
@@ -144,7 +145,7 @@ pub fn show(app: &mut App, ctx: &egui::Context) {
             ui.label(RichText::new(t("keysHint")).size(13.0).color(p.faint));
 
             h3(ui, &p, &t("app"), false);
-            for (label, v) in [("oOpenAtLogin", &mut cfg.open_at_login), ("oBackup", &mut cfg.backup), ("oNotify", &mut cfg.notify)] {
+            for (label, v) in [("oOpenAtLogin", &mut cfg.open_at_login), ("oAutoUpdate", &mut cfg.auto_update), ("oBackup", &mut cfg.backup), ("oNotify", &mut cfg.notify)] {
                 ui.checkbox(v, t(label));
             }
             if cfg.backup && foreign {
@@ -166,7 +167,19 @@ pub fn show(app: &mut App, ctx: &egui::Context) {
             if dir_note {
                 ui.label(RichText::new(t("restartNote")).size(13.0).color(p.faint));
             }
-            ui.label(RichText::new(tr.t("version", &[("v", env!("CARGO_PKG_VERSION"))])).size(13.0).color(p.faint));
+            ui.horizontal_wrapped(|ui| {
+                ui.label(RichText::new(tr.t("version", &[("v", env!("CARGO_PKG_VERSION"))])).size(13.0).color(p.faint));
+                match &app.update {
+                    _ if app.installed => drop(ui.label(RichText::new(t("restartNote")).size(13.0).color(p.faint))),
+                    _ if app.updating => drop(ui.label(RichText::new(t("updating")).size(13.0).color(p.faint))),
+                    Some(v) => {
+                        install = crate::update::can_install() && w::link(ui, &p, &tr.t("updateNow", &[("v", v)]), LK::Ok).clicked();
+                        // indirme sayfasi hep durur: kurulum olmazsa elle indirilir
+                        page = w::link(ui, &p, &tr.t("newVersion", &[("v", v)]), LK::Plain).clicked();
+                    }
+                    None => check = w::link(ui, &p, &t("checkUpdate"), LK::Plain).clicked(),
+                }
+            });
 
             h3(ui, &p, &t("ai"), false);
             ui.label(RichText::new(t("mcpHint")).size(13.0).color(p.faint));
@@ -191,6 +204,17 @@ pub fn show(app: &mut App, ctx: &egui::Context) {
     }
     app.settings.cap = cap;
     app.settings.dir_note = dir_note;
+    if check {
+        app.update_asked = true;
+        app.desktop.check_update();
+    }
+    if page {
+        Desktop::open_url(crate::update::PAGE);
+    }
+    if let Some(v) = app.update.clone().filter(|_| install) {
+        app.updating = true;
+        app.desktop.install_update(v);
+    }
     if copy_mcp {
         ctx.copy_text(app.mcp_json());
         app.settings.mcp_copied = true;
