@@ -4,6 +4,8 @@ const MD = (() => {
   let token = ''
   // Kullanici metni hicbir zaman innerHTML ile basilmaz; hepsi DOM dugumu.
   const PARCA = /(!\[[^\]]*\]\([^)\s]+\)|\[[^\]]+\]\([^)\s]+\)|\*\*[^*]+\*\*|\*[^*]+\*|`[^`]+`|@\d{4}-\d{2}-\d{2})/g
+  // Ciplak adres; sondaki noktalama cumlenindir. Gorev satirinda kullanilmaz: orada tiklamak duzenler.
+  const ADRESLI = new RegExp(PARCA.source + '|(https?:\\/\\/[^\\s<>()\\[\\]]*[^\\s<>()\\[\\].,;:!?\'"*`])', 'g')
   // Yerel gun: toISOString UTC verir, gece yarisi civari bir gun kayardi.
   const bugun = () => { const d = new Date(); return new Date(d - d.getTimezoneOffset() * 6e4).toISOString().slice(0, 10) }
   const guvenli = (u) => /^https?:\/\//i.test(u) || /^media\/[a-z0-9][a-z0-9-]*\.[a-z]+$/i.test(u)
@@ -23,6 +25,7 @@ const MD = (() => {
       a.href = src(m[2]); a.target = '_blank'; a.rel = 'noreferrer'; a.textContent = m[1]
       return a
     }
+    if (/^https?:/.test(tok)) return Object.assign(document.createElement('a'), { href: tok, target: '_blank', rel: 'noreferrer', textContent: tok })
     // @2026-09-15 → tarih rozeti. Gecmis kirmizi, bugun patina, ilerisi soluk.
     if ((m = /^@(\d{4}-\d{2}-\d{2})$/.exec(tok))) {
       const g = bugun()
@@ -37,10 +40,10 @@ const MD = (() => {
     return tok
   }
 
-  function render(text) {
+  function render(text, adresler) {
     const frag = document.createDocumentFragment()
     let son = 0
-    for (const m of String(text).matchAll(PARCA)) {
+    for (const m of String(text).matchAll(adresler ? ADRESLI : PARCA)) {
       if (m.index > son) frag.append(text.slice(son, m.index))
       frag.append(dugum(m[0]))
       son = m.index + m[0].length

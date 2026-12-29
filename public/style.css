@@ -206,7 +206,14 @@ select.tasi { background: var(--ink); border: 1px solid var(--patina); border-ra
 .mem.bos .etiket { color: var(--dim); }
 .mem .yol { flex: 1; font: 11px var(--mono); color: var(--faint); }
 .mem-body p { margin: 0 0 4px; font-size: 14px; line-height: 1.6; }
-.mem-body .mh { font-weight: 600; margin-top: 8px; }
+.mem-body { cursor: auto; overflow-wrap: anywhere; }
+.mem-body .mh { font-weight: 600; font-size: 16px; margin: 16px 0 8px; padding-bottom: 4px; border-bottom: 1px solid var(--rule); }
+.mem-body .mh:first-child { margin-top: 0; }
+.mem-body .ml { position: relative; margin-left: calc(var(--ind, 0) * 7px); padding-left: 16px; }
+.mem-body .ml::before { content: "•"; position: absolute; left: 3px; color: var(--patina); }
+.mem-body .kod { background: var(--ink); border: 1px solid var(--rule); border-radius: 6px; padding: 8px 12px; margin: 6px 0 10px; }
+.mem-body .kod span { display: block; font: 11px var(--mono); color: var(--faint); margin-bottom: 4px; user-select: none; }
+.mem-body .kod pre { margin: 0; font: 12.5px/1.6 var(--mono); white-space: pre-wrap; }
 .mem-body .mt .box { color: var(--dim); }
 .mem-body .mt.bitti { color: var(--dim); text-decoration: line-through; text-decoration-color: var(--faint); }
 .mem-bos { margin: 0; color: var(--faint); font-size: 13px; line-height: 1.6; }

@@ -370,8 +370,15 @@ impl App {
         let p = self.pal;
         let today = notix_core::today();
         ui.spacing_mut().item_spacing.y = 4.0;
-        for line in text.split('\n') {
-            if line.trim().is_empty() {
+        let lines: Vec<&str> = text.split('\n').collect();
+        let mut next = 0;
+        for (i, line) in lines.iter().copied().enumerate() {
+            if i < next || line.trim().is_empty() {
+                continue;
+            }
+            if let Some(end) = notix_core::text::fence_end(&lines, i) {
+                next = end + 1;
+                self.code_block(ui, line.trim().trim_start_matches('`').trim(), &lines[i + 1..end].join("\n"));
                 continue;
             }
             let t = line.trim_start();
@@ -382,20 +389,51 @@ impl App {
                 let done = !t.starts_with("- [ ]");
                 (r.trim_start().to_string(), false, Some(done))
             } else {
-                (t.strip_prefix("- ").map_or_else(|| line.to_string(), |r| format!("• {r}")), false, None)
+                (t.strip_prefix("- ").unwrap_or(line).to_string(), false, None)
             };
+            let bullet = !head && box_.is_none() && t.starts_with("- ");
+            if head && i > 0 {
+                ui.add_space(10.0);
+            }
             let bitti = box_ == Some(true);
-            let mut segs = md::parse(&body);
+            let mut segs = md::parse_urls(&body);
             if let Some(d) = box_ {
                 segs.insert(0, Seg::Text(if d { "[x] " } else { "[ ] " }.into()));
             }
-            let st = md::Style { pal: &p, size: 14.0, color: if bitti { p.dim } else { p.vellum }, strike: bitti, bold: head, today: &today };
-            let w = ui.available_width();
-            let (_, url) = md::rich(ui, md::layout(&segs, &st), w);
+            let st = md::Style { pal: &p, size: if head { 16.0 } else { 14.0 }, color: if bitti { p.dim } else { p.vellum }, strike: bitti, bold: head, today: &today };
+            let url = ui
+                .horizontal_top(|ui| {
+                    ui.spacing_mut().item_spacing.x = 7.0;
+                    if bullet {
+                        ui.add_space(3.0 + notix_core::text::indent_width(line).min(16) as f32 * 7.0);
+                        ui.add(egui::Label::new(RichText::new("•").size(14.0).color(p.patina)).selectable(false));
+                    }
+                    let w = ui.available_width();
+                    md::rich(ui, md::layout(&segs, &st), w).1
+                })
+                .inner;
+            if head {
+                let r = ui.available_rect_before_wrap();
+                ui.painter().hline(r.x_range(), ui.cursor().top(), Stroke::new(1.0, p.rule));
+                ui.add_space(4.0);
+            }
             if let Some(u) = url {
                 Desktop::open_url(&u);
             }
         }
+    }
+
+    fn code_block(&mut self, ui: &mut Ui, lang: &str, code: &str) {
+        let p = self.pal;
+        ui.add_space(2.0);
+        egui::Frame::new().fill(p.ink).stroke(Stroke::new(1.0, p.rule)).corner_radius(6.0).inner_margin(Margin::symmetric(12, 8)).show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            if !lang.is_empty() {
+                ui.add(egui::Label::new(mono(lang, 11.0, p.faint)).selectable(false));
+            }
+            ui.add(egui::Label::new(mono(code, 12.5, p.vellum)).wrap());
+        });
+        ui.add_space(4.0);
     }
 
     fn mem_editor(&mut self, ui: &mut Ui) {
@@ -498,7 +536,7 @@ impl App {
                     if editing {
                         self.edit_box(ui, tw);
                     } else {
-                        let segs = md::parse(&text);
+                        let segs = if is_task { md::parse(&text) } else { md::parse_urls(&text) };
                         let size = if is_head { if level == 2 { 17.0 } else { 15.0 } } else if is_task { 15.0 } else { 14.0 };
                         let color = if done || (!is_task && !is_head) { p.dim } else { p.vellum };
                         let st = md::Style { pal: &p, size, color, strike: done, bold: is_head, today: &today };

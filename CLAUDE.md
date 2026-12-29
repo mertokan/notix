@@ -79,6 +79,7 @@ notes/<slug>.md  →  store.js  →  server.js (127.0.0.1)  →  public/ (vanill
   Ayrı dosya değil — ajanlar zaten proje dosyasını okuyor. Bölüm dosyanın
   **sonunda** durur: "sonraki başlığa kadar" kuralı yüzünden ortada olsa altındaki
   başlıksız her şeyi yutardı. `addTask` bu yüzden yeni satırı bölümün üstüne yazar.
+  Kapanan ``` bloğunun içindeki `# yorum` başlık sayılmaz (`kodSonu`, Rust'ta `fence_end`).
 - **Belge modu**: `GET/PUT /api/projects/:slug/raw` dosyanın tamamını okur/yazar
   (`expect` = açılıştaki içerik, uymazsa 409 ve editör kapanmaz). Satır satır
   eklenemeyen her şey — çok satırlı not, bölüm başlığı, resim, projenin belleği —

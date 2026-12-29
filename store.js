@@ -267,12 +267,19 @@ function importFile(slug, text) {
 // baslik baslayinca biter. ---
 const MEM = /^(#{2,6}) *(bellek|memory) *$/i
 
+// Kod blogu: ``` satiri ve onu kapatan ``` satiri; kapanmayan blok sayilmaz (-1). public/md.js'te de ayni kural.
+function kodSonu(lines, i) {
+  if (!/^\s*```[^`]*$/.test(lines[i])) return -1
+  return lines.findIndex((l, k) => k > i && l.trim() === '```')
+}
+
 function memRange(lines) {
   const bas = lines.findIndex((l) => MEM.test(l))
   if (bas < 0) return null
   const seviye = MEM.exec(lines[bas])[1].length
   let son = bas + 1
   for (; son < lines.length; son++) {
+    son = Math.max(son, kodSonu(lines, son)) // koddaki "# yorum" baslik degil
     const h = /^(#{1,6}) /.exec(lines[son])
     if (h && h[1].length <= seviye) break
   }

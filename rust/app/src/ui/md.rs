@@ -72,12 +72,30 @@ fn at(s: &str, i: usize) -> Option<(Seg, usize)> {
     }
 }
 
+// Ciplak adres; sondaki noktalama cumlenindir (public/md.js ADRESLI).
+fn bare_url(s: &str) -> Option<&str> {
+    let n = ["https://", "http://"].iter().find(|p| s.starts_with(**p))?.len();
+    let rest = s[n..].split(|c: char| c.is_whitespace() || "<>()[]".contains(c)).next()?;
+    let rest = rest.trim_end_matches(|c| ".,;:!?'\"*`".contains(c));
+    (!rest.is_empty()).then(|| &s[..n + rest.len()])
+}
+
 pub fn parse(s: &str) -> Vec<Seg> {
+    parse_with(s, false)
+}
+
+/// Ciplak adresler de baglanti olur. Gorev satirinda kullanilmaz: orada tiklamak duzenler.
+pub fn parse_urls(s: &str) -> Vec<Seg> {
+    parse_with(s, true)
+}
+
+fn parse_with(s: &str, urls: bool) -> Vec<Seg> {
     let mut out: Vec<Seg> = Vec::new();
     let mut plain = String::new();
     let mut i = 0;
     while i < s.len() {
-        match at(s, i) {
+        let bare = if urls { bare_url(&s[i..]) } else { None };
+        match bare.map(|u| (Seg::Link(u.into(), u.into()), i + u.len())).or_else(|| at(s, i)) {
             Some((Seg::Text(t), end)) => {
                 plain.push_str(&t);
                 i = end;
@@ -227,6 +245,15 @@ mod tests {
         assert_eq!(parse("[x](javascript:alert(1))"), vec![Seg::Text("[x](javascript:alert(1))".into())]);
         assert_eq!(parse("![x](file:///c:/a.png)"), vec![Seg::Text("![x](file:///c:/a.png)".into())]);
         assert!(safe("HTTP://a.b") && safe("media/ab-1.PNG") && !safe("media/../x.png") && !safe("media/a.b.c"));
+    }
+
+    #[test]
+    fn ciplak_adres_yalniz_istenince_baglanti() {
+        let l = |u: &str| Seg::Link(u.into(), u.into());
+        let t = |s: &str| Seg::Text(s.into());
+        assert_eq!(parse_urls("bak: https://a.b/c?d=1, (http://x.y)."), vec![t("bak: "), l("https://a.b/c?d=1"), t(", ("), l("http://x.y"), t(").")]);
+        assert_eq!(parse_urls("[e](https://a.b) https://"), vec![Seg::Link("e".into(), "https://a.b".into()), t(" https://")]);
+        assert_eq!(parse("https://a.b"), vec![t("https://a.b")]);
     }
 
     #[test]

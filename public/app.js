@@ -108,21 +108,36 @@ async function open_(slug, poll) {
 
 /* --- proje bellegi: dosyadaki "## Bellek" bolumu, ekranin en ustunde --- */
 function bellekSatirlari(text) {
-  return text.split('\n').map((satir) => {
+  const satirlar = text.split('\n')
+  let kod = -1 // icinde olunan kod blogunun son satiri
+  return satirlar.map((satir, i) => {
+    if (i <= kod) return null
+    // store.js kodSonu ile ayni kural: kapanmayan ``` duz satirdir
+    const dil = /^\s*```([^`]*)$/.exec(satir)
+    const son = dil ? satirlar.findIndex((s, k) => k > i && s.trim() === '```') : -1
+    if (son > 0) {
+      kod = son
+      return el('div', { className: 'kod' }, dil[1].trim() ? el('span', { textContent: dil[1].trim() }) : null,
+        el('pre', { textContent: satirlar.slice(i + 1, son).join('\n') }))
+    }
     const h = /^(#{1,6}) (.*)$/.exec(satir)
-    if (h) return el('p', { className: 'mh' }, MD.render(h[2]))
+    if (h) return el('p', { className: 'mh' }, MD.render(h[2], true))
     if (!satir.trim()) return null
     const t = /^(\s*)- \[( |x|X)\] ?(.*)$/.exec(satir)
     if (t) return el('p', { className: 'mt' + (t[2] === ' ' ? '' : ' bitti') },
-      el('span', { className: 'box', ariaHidden: 'true', textContent: t[2] === ' ' ? '[ ] ' : '[x] ' }), MD.render(t[3]))
-    return el('p', {}, MD.render(satir.replace(/^\s*- /, '• ')))
+      el('span', { className: 'box', ariaHidden: 'true', textContent: t[2] === ' ' ? '[ ] ' : '[x] ' }), MD.render(t[3], true))
+    const m = /^(\s*)- (.*)$/.exec(satir)
+    if (!m) return el('p', {}, MD.render(satir, true))
+    const li = el('p', { className: 'ml' }, MD.render(m[2], true))
+    li.style.setProperty('--ind', Math.min(m[1].replace(/\t/g, '  ').length, 16))
+    return li
   }).filter(Boolean)
 }
 
 // baslik: dosyadaki gercek bolum basligi satiri (## Bellek, ## Memory…)
 function bellekPaneli(mem, baslik) {
   const govde = mem.text
-    ? el('div', { className: 'mem-body' }, bellekSatirlari(mem.text))
+    ? el('div', { className: 'mem-body txt' }, bellekSatirlari(mem.text))
     : el('p', { className: 'mem-bos', textContent: t('memEmpty') })
 
   return el('section', { className: 'mem' + (mem.text ? '' : ' bos') },
@@ -171,7 +186,7 @@ const kopyala = (it) =>
 // Markdown satir icinde gosterilir (kalin, kod, bag, resim); duzenlerken ham metin.
 const yazi = (it, props) => {
   const s = el('span', { className: 'txt', ...props })
-  s.append(MD.render(it.text))
+  s.append(MD.render(it.text, it.kind !== 'task'))
   return s
 }
 

@@ -785,6 +785,13 @@ fn mem_range(lines: &[String]) -> Option<(usize, usize)> {
         ((2..=6).contains(&n) && (rest.eq_ignore_ascii_case("bellek") || rest.eq_ignore_ascii_case("memory"))).then_some(n)
     };
     let (bas, seviye) = lines.iter().enumerate().find_map(|(i, l)| is_mem(l).map(|n| (i, n)))?;
-    let son = lines[bas + 1..].iter().position(|l| text::heading_level(l).is_some_and(|h| h <= seviye)).map_or(lines.len(), |p| bas + 1 + p);
+    let mut son = bas + 1;
+    while son < lines.len() {
+        son = text::fence_end(lines, son).unwrap_or(son); // koddaki "# yorum" baslik degil
+        if text::heading_level(&lines[son]).is_some_and(|h| h <= seviye) {
+            break;
+        }
+        son += 1;
+    }
     Some((bas, son))
 }

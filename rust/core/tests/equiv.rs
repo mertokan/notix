@@ -109,6 +109,17 @@ fn set_memory() {
 }
 
 #[test]
+fn bellekteki_kod_blogu() {
+    let kapali = "# P\n- [ ] a\n\n## Bellek\n\n```bash\n# yorum\nls\n```\nson\n\n## Diger\nx\n";
+    let acik = "# P\n\n## Bellek\n\n```bash\nls\n\n## Diger\nx\n";
+    for (f, var) in [(kapali, "```bash\n# yorum\nls\n```\nson"), (acik, "```bash\nls")] {
+        same_json(&[("p", f)], |s| json!(s.memory("p").unwrap().text), "s.memory('p').text");
+        same_files(&[("p", f)], |s| assert_eq!(s.memory("p").unwrap().text, var), "0");
+        same_files(&[("p", f)], |s| s.set_memory("p", "yeni", Some(var), None).unwrap(), "s.setMemory('p','yeni')");
+    }
+}
+
+#[test]
 fn move_task() {
     for (i, dir, js_dir) in [(3, Dir::Down, "down"), (3, Dir::Up, "up"), (4, Dir::Up, "up"), (9, Dir::Down, "down"), (9, Dir::Up, "up")] {
         same_files(&[("p", MESSY)], |s| s.move_task("p", i, dir, None).unwrap(), &format!("s.moveTask('p',{i},'{js_dir}')"));

@@ -44,6 +44,15 @@ pub fn heading(line: &str) -> Option<(usize, &str)> {
     dot_ok(text).then_some((n, text))
 }
 
+// Kod blogu: ``` satiri ve onu kapatan ``` satirinin yeri; kapanmayan blok sayilmaz.
+pub fn fence_end<S: AsRef<str>>(lines: &[S], i: usize) -> Option<usize> {
+    let info = trim(lines[i].as_ref()).strip_prefix("```")?;
+    if info.contains('`') {
+        return None;
+    }
+    lines[i + 1..].iter().position(|l| trim(l.as_ref()) == "```").map(|p| i + 1 + p)
+}
+
 // Girinti = ic ice madde: bastaki bosluk/tab, tab iki sayilir.
 pub fn indent_width(s: &str) -> usize {
     s.chars().take_while(|&c| c == ' ' || c == '\t').map(|c| if c == '\t' { 2 } else { 1 }).sum()
