@@ -140,8 +140,12 @@ pub fn relaunch_exe() -> Option<&'static PathBuf> {
     SWAPPED.get().filter(|_| RELAUNCH.load(Ordering::SeqCst))
 }
 
+/// Beta (0.4.3-beta.1) kendi numarasinin kararli surumunden eski sayilir (server.js newer ile ayni).
 fn newer(a: &str, b: &str) -> bool {
-    let n = |s: &str| s.split('.').map(|p| p.parse::<u32>().unwrap_or(0)).collect::<Vec<_>>();
+    let n = |s: &str| {
+        let core = s.split('-').next().unwrap_or(s);
+        (core.split('.').map(|p| p.parse::<u32>().unwrap_or(0)).collect::<Vec<_>>(), !s.contains('-'))
+    };
     n(a) > n(b)
 }
 
@@ -167,6 +171,7 @@ mod tests {
         assert!(newer("1.0.0", "0.9.9"));
         assert!(!newer("0.4.1", "0.4.1"));
         assert!(!newer("0.4.0", "0.4.1"));
+        assert!(!newer("0.4.2", "0.4.3-beta.1") && newer("0.4.3", "0.4.3-beta.1"));
     }
 
     // Aga cikar: elle `cargo test -p notix canli -- --ignored`.

@@ -209,6 +209,8 @@ test('surum karsilastirma: sadece daha yeni olan guncelleme sayilir', () => {
   assert.equal(newer('0.1.10', '0.1.9'), true)
   assert.equal(newer('1.0', '0.9.9'), true)
   assert.equal(newer('0.0.9', '0.1.0'), false)
+  assert.equal(newer('0.4.2', '0.4.3-beta.1'), false) // beta kullanana eski kararli surum onerilmez
+  assert.equal(newer('0.4.3', '0.4.3-beta.1'), true)
 })
 
 test('cok satirli yapistirma oldugu gibi girer, girinti korunur', () => {
@@ -368,6 +370,15 @@ test('yedek: baskasinin git deposuna commit atilmaz, eski Notix deposu surer', a
   await bekle(500)
   assert.ok(fs.existsSync(path.join(yabanci, 'ev.md')), 'yazim yapilmis olmali')
   assert.equal(say(yabanci), 1)
+})
+
+test('bellek: kod blogundaki "# yorum" bolumu bitirmez, kapanmayan blok sayilmaz', () => {
+  const slug = store.create('Kodlu Bellek')
+  const f = path.join(store.DIR, slug + '.md')
+  fs.writeFileSync(f, '# K\n\n## Bellek\n\n```bash\n# yorum\nls\n```\nson\n\n## Diger\nx\n')
+  assert.equal(store.memory(slug).text, '```bash\n# yorum\nls\n```\nson')
+  fs.writeFileSync(f, '# K\n\n## Bellek\n\n```bash\nls\n\n## Diger\nx\n')
+  assert.equal(store.memory(slug).text, '```bash\nls')
 })
 
 test('not klasorunde gecersiz adli .md (README.md) listeyi dusurmez', () => {

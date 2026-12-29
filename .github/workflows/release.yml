@@ -30,7 +30,8 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: |
-          gh release view "$TAG" >/dev/null 2>&1 || gh release create "$TAG" --draft --title "Notix $TAG" --notes-file .github/release-notes.md
+          case "$TAG" in *-*) pre=--prerelease ;; *) pre= ;; esac # v0.4.3-beta.1: on surum, "latest" olmaz
+          gh release view "$TAG" >/dev/null 2>&1 || gh release create "$TAG" --draft $pre --title "Notix $TAG" --notes-file .github/release-notes.md
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TAG: ${{ github.ref_name }}

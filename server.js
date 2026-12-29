@@ -53,9 +53,10 @@ const onConfig = (fn) => (configHook = fn)
 
 // Guncelleme denetimi: GitHub'in son surum API'si (hesap/sunucu gerekmez). Simdilik
 // sadece "yeni surum var" der; indirme/kurma electron-updater ile sonra.
-// ponytail: surum karsilastirmasi sayisal parcalarla, semver on-eki yok.
+// Beta (0.4.3-beta.1) kendi numarasinin kararli surumunden eski sayilir.
+// shortcut: iki beta birbiriyle karsilastirilmaz; releases/latest beta dondurmez, beta kanali acilirsa eklenir.
 const UPDATE_URL = process.env.NOTIX_UPDATE_URL || 'https://api.github.com/repos/mertokan/notix/releases/latest'
-const newer = (a, b) => { const A = a.split('.').map(Number), B = b.split('.').map(Number); for (let i = 0; i < 3; i++) if ((A[i] || 0) !== (B[i] || 0)) return (A[i] || 0) > (B[i] || 0); return false }
+const newer = (a, b) => { const n = (s) => s.split('-')[0].split('.').map(Number), A = n(a), B = n(b); for (let i = 0; i < 3; i++) if ((A[i] || 0) !== (B[i] || 0)) return (A[i] || 0) > (B[i] || 0); return b.includes('-') && !a.includes('-') }
 async function checkUpdate() {
   const r = await fetch(UPDATE_URL, { headers: { accept: 'application/vnd.github+json' }, signal: AbortSignal.timeout(5000) })
   if (!r.ok) throw fail(502, `guncelleme sunucusu ${r.status}`)
