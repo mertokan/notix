@@ -64,7 +64,8 @@ let snap = new Map()
 
 async function open_(slug, poll) {
   if (!slug || finding() || editing) return
-  if (slug !== cur) { hi = null; cur = slug }
+  const ayni = slug === cur
+  if (!ayni) { hi = null; cur = slug }
   view = null // vurgu sadece gelinen projede kalir
   const [p, mem] = await Promise.all([
     api('/projects/' + slug),
@@ -77,6 +78,8 @@ async function open_(slug, poll) {
   const hot = new Set(poll ? [...now].filter(([k, c]) => { const o = snap.get(k) || [0, 0]; return c[0] > o[0] || c[1] > o[1] }).map(([k]) => k) : [])
   snap = now
   const open = tasks.filter((x) => !x.done).length
+  const taslak = document.querySelector('.add')?.elements // yeniden cizim yazilmakta olani silmesin
+  const [metin, tur] = taslak && ayni ? [taslak.text.value, taslak.kind.value] : ['', 'task']
   const title = el('h2', { textContent: p.title, title: t('renameHint'), onclick: () => renameProject(p, title) })
 
   $('main').replaceChildren(
@@ -93,13 +96,12 @@ async function open_(slug, poll) {
       .filter((it) => !(mem.from >= 0 && it.i >= mem.from && it.i < mem.to))
       .map((it) => row(it, hot.has(it.text), it.i === p.items.find((x) => x.kind === 'heading')?.i))),
     el('form', { className: 'add', onsubmit: addTask },
-      el('span', {}),
-      el('select', { name: 'kind', className: 'box', title: t('lineKind') },
-        el('option', { value: 'task', textContent: '[ ]' }),
-        el('option', { value: 'sub', textContent: '↳' }),
-        el('option', { value: 'note', textContent: '¶' })),
-      ekleKutusu(),
-      el('button', { textContent: t('add') })))
+      el('div', { className: 'yaz' }, ekleKutusu(metin), el('button', { textContent: t('add') })),
+      el('div', { className: 'turler', role: 'radiogroup', ariaLabel: t('lineKind') },
+        ...[['task', '[ ]', 'kindTask'], ['sub', '↳', 'kindSub'], ['note', '¶', 'kindNote']].map(([v, isaret, ad]) =>
+          el('label', {}, el('input', { type: 'radio', name: 'kind', value: v, checked: v === tur }),
+            el('span', { ariaHidden: 'true', textContent: isaret + ' ' }), t(ad))))))
+  if (metin) buyut(document.querySelector('.add textarea'))
 
   if (!poll) $('main').querySelector('.hit')?.scrollIntoView({ block: 'center' })
   if (hot.size) say(t('fileChanged', { n: hot.size }))
@@ -173,8 +175,8 @@ async function bellekKaydet(ta, mem) {
 }
 
 // Ekleme satiri da markdown biliyor: Ctrl+B/I/K ve panodan resim yapistirma.
-function ekleKutusu() {
-  const i = kutu({ name: 'text', placeholder: t('newLine'), required: true },
+function ekleKutusu(value) {
+  const i = kutu({ name: 'text', value, placeholder: t('newLine'), required: true },
     (ta) => ta.form.requestSubmit())
   MD.bind(i, post, say)
   return i
@@ -257,11 +259,13 @@ async function addTask(e) {
   e.preventDefault()
   const f = e.target.elements
   const kind = f.kind.value
-  await api(`/projects/${cur}/tasks`, { method: 'POST', body: JSON.stringify({ text: f.text.value, kind }) }).catch(oops)
+  try {
+    await api(`/projects/${cur}/tasks`, { method: 'POST', body: JSON.stringify({ text: f.text.value, kind }) })
+  } catch (err) { return oops(err) } // yazilan kutuda kalir
   f.text.value = ''
   await open_(cur)
-  const next = document.querySelector('.add')
-  if (next) { next.elements.kind.value = kind; next.elements.text.focus() }
+  $('main').scrollTop = $('main').scrollHeight // eklenen satir listenin sonunda
+  document.querySelector('.add')?.elements.text.focus()
 }
 
 function renameProject(p, node) {

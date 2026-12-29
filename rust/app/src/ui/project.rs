@@ -309,7 +309,9 @@ impl App {
             let w = ui.available_width();
             self.edit_box(ui, w);
         }
-        self.add_row(ui);
+        if std::mem::take(&mut self.scroll_end) {
+            ui.scroll_to_cursor(Some(Align::Max));
+        }
     }
 
     fn mem_panel(&mut self, ui: &mut Ui, mem: &notix_core::Memory, project: &notix_core::Project) {
@@ -683,45 +685,49 @@ impl App {
     }
 
     // dosyanin bir sonraki satiri: yazarken oraya ne eklendigi gorunur
-    fn add_row(&mut self, ui: &mut Ui) {
+    pub fn add_row(&mut self, ui: &mut Ui) {
         let p = self.pal;
-        ui.add_space(6.0);
-        let y = ui.cursor().top();
-        let r = ui.available_rect_before_wrap();
-        ui.painter().hline(r.x_range(), y, Stroke::new(1.0, p.rule));
-        let start = ui.cursor().min;
         let id = Id::unique("add_text");
         let mut submit = false;
-        ui.horizontal(|ui| {
-            ui.spacing_mut().item_spacing.x = 10.0;
-            ui.add_space(8.0 + 26.0);
-            let total = ui.available_width();
-            let label = |k: Kind| match k {
-                Kind::Task => "[ ]",
-                Kind::Sub => "↳",
-                Kind::Note => "¶",
-            };
-            egui::ComboBox::from_id_salt("kind").width(27.0).selected_text(mono(label(self.add.kind), 14.0, p.faint)).show_ui(ui, |ui| {
-                for k in [Kind::Task, Kind::Sub, Kind::Note] {
-                    ui.selectable_value(&mut self.add.kind, k, mono(label(k), 14.0, p.vellum));
+        let focused = ui.memory(|m| m.has_focus(id));
+        if focused && plain_enter(ui.ctx()) {
+            submit = true;
+        }
+        let line = if focused { p.patina } else { p.rule };
+        let fr = egui::Frame::new().fill(p.panel).stroke(Stroke::new(1.0, line)).corner_radius(8.0).inner_margin(Margin { left: 12, right: 6, top: 7, bottom: 7 });
+        let out = fr.show(ui, |ui| {
+            ui.horizontal(|ui| {
+                let add = self.t("add");
+                let bw = ui.painter().layout_no_wrap(add.clone(), FontId::monospace(12.0), p.dim).size().x + 24.0;
+                let tw = ui.available_width() - bw;
+                // metin kadar buyur, uzun yapistirma pencereyi kaplamasin
+                let font = egui::TextStyle::Body.resolve(ui.style());
+                let h = (ui.painter().layout(self.add.text.clone(), font, p.dim, tw - 8.0).size().y + 6.0).clamp(24.0, 180.0);
+                egui::ScrollArea::vertical().id_salt("add_scroll").max_width(tw).max_height(h).min_scrolled_height(h).show(ui, |ui| {
+                    md_keys(ui, id, &mut self.add.text);
+                    let hint = RichText::new(self.t("newLine")).color(p.faint);
+                    let r = ui.add(egui::TextEdit::multiline(&mut self.add.text).id(id).frame(egui::Frame::NONE).desired_rows(1).desired_width(tw).hint_text(hint));
+                    if self.take_focus_add() {
+                        r.request_focus();
+                    }
+                });
+                if w::link(ui, &p, &add, if focused { LK::Ok } else { LK::Plain }).clicked() {
+                    submit = true;
                 }
             });
-            let focused = ui.memory(|m| m.has_focus(id));
-            if focused && plain_enter(ui.ctx()) {
-                submit = true;
-            }
-            md_keys(ui, id, &mut self.add.text);
-            let hint = RichText::new(self.t("newLine")).color(p.faint);
-            let r = ui.add(egui::TextEdit::multiline(&mut self.add.text).id(id).frame(egui::Frame::NONE).desired_rows(1).desired_width(total - 27.0 - 100.0).hint_text(hint));
-            if self.take_focus_add() {
-                r.request_focus();
-            }
-            if w::link(ui, &p, &self.t("add"), if focused { LK::Ok } else { LK::Plain }).clicked() {
-                submit = true;
+        });
+        self.rec("add", out.response.rect);
+        ui.add_space(6.0);
+        // sagi kosedeki Ayarlar dugmesine kalir
+        ui.horizontal(|ui| {
+            for (k, mark, name) in [(Kind::Task, "[ ]", "kindTask"), (Kind::Sub, "↳", "kindSub"), (Kind::Note, "¶", "kindNote")] {
+                let label = format!("{mark} {}", self.t(name));
+                if ui.selectable_label(self.add.kind == k, RichText::new(label).size(13.0)).clicked() {
+                    self.add.kind = k;
+                    self.focus_add_again();
+                }
             }
         });
-        let end = ui.min_rect().bottom();
-        self.rec("add", egui::Rect::from_min_max(start, egui::pos2(r.right(), end)));
         if submit && !self.add.text.trim().is_empty() {
             let slug = self.cur.clone().unwrap_or_default();
             match self.store.add_task(&slug, &self.add.text, self.add.kind) {
@@ -729,6 +735,7 @@ impl App {
                     self.add.text.clear();
                     self.reload(false);
                     self.focus_add_again();
+                    self.scroll_end = true;
                 }
                 Err(e) => self.say(self.tf("failed", &[("e", &self.i18n.te(&e))])),
             }

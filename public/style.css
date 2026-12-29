@@ -133,7 +133,9 @@ button.proj { width: 100%; background: none; font: inherit; font-size: 14px; tex
 
 /* --- dosya gorunumu --- */
 main { flex: 1; min-width: 0; height: 100%; overflow-y: auto; padding: 26px 30px 64px; }
-main > * { max-width: 880px; }
+/* Ekleme kutusu hep pencerenin altinda: uzun bellekte asagi kaydirmak gerekmesin. */
+main:has(> .add) { display: flex; flex-direction: column; padding-bottom: 0; }
+main > * { flex: none; }
 main header {
   display: flex; align-items: baseline; gap: 10px;
   padding-bottom: 12px; margin-bottom: 14px; border-bottom: 1px solid var(--rule);
@@ -236,16 +238,19 @@ textarea.doc {
 textarea.doc:focus { border-color: var(--patina); }
 body.hide-done .task.done { display: none; }
 
-/* dosyanin bir sonraki satiri: yazarken oraya ne eklendigi gorunur */
-.add {
-  display: grid; grid-template-columns: 26px 27px 1fr max-content; gap: 0 10px; align-items: center;
-  padding: 7px 8px; margin-top: 6px; border-top: 1px solid var(--rule);
-}
-select.box { appearance: none; background: none; border: 0; padding: 0; color: var(--faint); text-align: center; }
-.add:focus-within select.box, select.box:hover { color: var(--patina); }
-.add textarea { grid-column: 3; background: none; border: 0; outline: 0; padding: 2px 0; }
-.add button { background: none; color: var(--faint); font: 12px var(--mono); }
-.add button:hover, .add:focus-within button { background: none; color: var(--patina); }
+/* yeni satir: altta sabit kutu; turler kutunun altinda, sagi Ayarlar dugmesine kalir */
+.add { position: sticky; bottom: 0; margin-top: auto; padding: 14px 0 12px; background: var(--ink); }
+.add .yaz { display: flex; align-items: flex-end; gap: 8px; background: var(--panel); border: 1px solid var(--rule); border-radius: 8px; padding: 6px 6px 6px 12px; }
+.add .yaz:focus-within { border-color: var(--patina); }
+.add textarea { flex: 1; min-width: 0; max-height: 40vh; overflow-y: auto; background: none; border: 0; outline: 0; padding: 5px 0; }
+.add:focus-within button { color: var(--patina); }
+.turler { display: flex; flex-wrap: wrap; gap: 4px; margin: 8px 130px 0 0; }
+.turler label { position: relative; padding: 4px 10px; border: 1px solid transparent; border-radius: 6px; font-size: 13px; color: var(--dim); cursor: pointer; }
+.turler label:hover { background: var(--raise); }
+.turler label:has(:checked) { background: var(--raise); border-color: var(--rule); color: var(--vellum); }
+.turler label:has(:focus-visible) { outline: 2px solid var(--patina); }
+.turler input { position: absolute; opacity: 0; pointer-events: none; }
+.turler span { font: 12px var(--mono); color: var(--patina); }
 
 /* --- arama sonuclari --- */
 .hits li {
@@ -286,7 +291,7 @@ kbd, dialog code {
 .corner { position: fixed; right: 16px; bottom: 14px; font: 12px var(--mono); color: var(--dim); background: var(--panel); border: 1px solid var(--rule); }
 .corner:hover { background: var(--raise); color: var(--vellum); }
 #toast {
-  position: fixed; right: 16px; bottom: 60px; max-width: 340px;
+  position: fixed; right: 16px; bottom: 116px; max-width: 340px;
   background: var(--panel); border: 1px solid var(--rule); border-left: 2px solid var(--amber);
   border-radius: 6px; padding: 9px 12px; font: 12.5px/1.4 var(--mono); color: var(--vellum);
   opacity: 0; transform: translateY(4px); transition: opacity .18s, transform .18s; pointer-events: none;
@@ -363,8 +368,7 @@ dialog form.end { display: flex; justify-content: space-between; align-items: ce
   main { padding: 16px 16px 64px; }
   .ln { display: none; }
   .tasks li { grid-template-columns: calc(27px + var(--ind, 0) * 7px) 1fr max-content; }
-  .add { grid-template-columns: 27px 1fr max-content max-content; }
-  .txt, .add textarea { grid-column: 2; }
+  .txt { grid-column: 2; }
   .hits li { grid-template-columns: 27px 1fr; }
   .hits .where { display: none; }
   .bin li { grid-template-columns: 1fr max-content max-content; }

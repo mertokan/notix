@@ -97,6 +97,8 @@ pub struct App {
     pub guide: Option<usize>,
     pub rects: HashMap<&'static str, Rect>,
     focus_add: bool,
+    /// satir eklendi: listenin sonu gorunsun
+    pub scroll_end: bool,
     focus_find: bool,
     pub media: HashMap<String, Option<Arc<[u8]>>>,
     last_poll: Instant,
@@ -219,6 +221,7 @@ impl App {
             guide: None,
             rects: HashMap::new(),
             focus_add: false,
+            scroll_end: false,
             focus_find: false,
             media: HashMap::new(),
             last_poll: Instant::now(),
@@ -765,8 +768,16 @@ impl App {
     }
 
     fn main_panel(&mut self, ui: &mut egui::Ui) {
+        // ekleme kutusu hep pencerenin altinda: uzun bellekte asagi kaydirmak gerekmesin
+        if self.screen == Screen::Project && self.loaded.is_some() && !self.searching() && self.doc.is_none() {
+            egui::Panel::bottom("addbar")
+                .resizable(false)
+                .show_separator_line(false)
+                .frame(egui::Frame::new().inner_margin(egui::Margin { left: 0, right: 16, top: 12, bottom: 12 }))
+                .show(ui, |ui| self.add_row(ui));
+        }
         egui::ScrollArea::vertical().auto_shrink([false, false]).id_salt("main").show(ui, |ui| {
-            ui.set_max_width(ui.available_width().min(880.0));
+            ui.set_max_width(ui.available_width() - 16.0);
             ui.add_space(0.0);
             if self.searching() {
                 self.search_view(ui);
@@ -817,7 +828,7 @@ impl App {
                 self.toast = None;
             } else {
                 ctx.request_repaint_after(Duration::from_millis(400));
-                egui::Area::new(egui::Id::unique("toast")).anchor(Align2::RIGHT_BOTTOM, vec2(-16.0, -60.0)).order(egui::Order::Tooltip).interactable(false).show(ctx, |ui| {
+                egui::Area::new(egui::Id::unique("toast")).anchor(Align2::RIGHT_BOTTOM, vec2(-16.0, -116.0)).order(egui::Order::Tooltip).interactable(false).show(ctx, |ui| {
                     ui.set_max_width(340.0);
                     let fr = egui::Frame::new().fill(p.panel).stroke(Stroke::new(1.0, p.rule)).corner_radius(6.0).inner_margin(egui::Margin::symmetric(12, 9));
                     let out = fr.show(ui, |ui| ui.label(w::mono(msg, 12.5, p.vellum)));
