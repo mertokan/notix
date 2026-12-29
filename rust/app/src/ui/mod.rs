@@ -66,6 +66,8 @@ pub struct App {
     update_at: Instant,
     /// "guncelle" suruyor (indirme)
     pub updating: bool,
+    /// kurulum basarisiz: dugme indirme sayfasini acar
+    pub install_failed: bool,
     /// yeni exe yerinde, yeniden baslatma bekliyor
     pub installed: bool,
     quitting: bool,
@@ -235,6 +237,7 @@ impl App {
             update_asked: false,
             update_at: Instant::now(),
             updating: false,
+            install_failed: false,
             installed: false,
         };
         app.refresh_lists();
@@ -539,12 +542,20 @@ impl App {
                 if asked || self.update.as_ref() != Some(&v) {
                     self.say(self.tf("updateAvail", &[("v", &v)]));
                 }
+                if self.cfg.auto_update && self.can_update() && self.shot.is_none() {
+                    self.desktop.download_update(v.clone());
+                }
                 self.update = Some(v);
             }
             Check::Current if asked => self.say(self.t("upToDate")),
             Check::Failed if asked => self.say(self.t("updateFailed")),
             _ => {}
         }
+    }
+
+    /// Uygulama icinden kurulabilir mi (yoksa indirme sayfasi)
+    pub fn can_update(&self) -> bool {
+        crate::update::can_install() && !self.install_failed
     }
 
     pub fn start_update(&mut self) {
@@ -558,7 +569,7 @@ impl App {
     fn update_notice(&mut self, ui: &mut egui::Ui) {
         let Some(v) = self.update.clone() else { return };
         let p = self.pal;
-        let can = crate::update::can_install();
+        let can = self.can_update();
         let text = if self.installed {
             self.t("restartNote")
         } else if self.updating {
@@ -581,6 +592,7 @@ impl App {
     pub fn on_installed(&mut self, ok: bool, ctx: &egui::Context) {
         self.updating = false;
         if !ok {
+            self.install_failed = true;
             return self.say(self.t("installFailed"));
         }
         self.installed = true;

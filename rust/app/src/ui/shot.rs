@@ -527,13 +527,13 @@ external line
         },
         key: None,
         check: |a| {
-            let hata = !a.updating && !a.installed && a.toast_text() == Some(a.t("installFailed"));
+            let hata = !a.updating && !a.installed && !a.can_update() && a.toast_text() == Some(a.t("installFailed"));
             a.store.create("Delta").ok();
             a.open("delta");
             a.mem_edit = Some(MemEdit { slug: "delta".into(), text: "taslak".into(), expect: String::new() });
             a.on_installed(true, &egui::Context::default());
             let bekler = a.installed && !a.quitting && a.mem_edit.is_some() && a.toast_text() == Some(a.t("restartNote"));
-            (a.installed, a.mem_edit) = (false, None);
+            (a.installed, a.install_failed, a.mem_edit) = (false, false, None);
             hata && bekler
         },
     },

@@ -618,9 +618,9 @@ function showKeys() {
         keys.dir ? el('button', { className: 'link', textContent: t('defaultDir'), onclick: () => saveOpt('dir', '').then((r) => { dirNote = !!r; showKeys() }) }) : null),
       dirNote ? el('p', { className: 'hint', textContent: t('restartNote') }) : null,
       el('p', { className: 'hint' }, t('version', { v: info.version || '?' }),
-        ' · ', update?.available ? el('a', { href: update.url, target: '_blank', textContent: t('newVersion', { v: update.latest }) })
+        ' · ', update?.available ? el('button', { className: 'link', type: 'button', disabled: guncelleniyor, textContent: guncelleMetni(), onclick: guncelle })
           : el('button', { className: 'link', type: 'button', textContent: t('checkUpdate'), onclick: () => checkUpdate(true) })),
-    ] : []),
+    ].filter(Boolean) : []), // replaceChildren null'i yazi olarak basar
 
     el('h3', { textContent: t('ai') }),
     el('p', { className: 'hint', textContent: t('mcpHint') }),
@@ -655,14 +655,35 @@ async function pickDir() {
   if (r?.dir) { info.dir = r.dir; showKeys(); say(t('restarting')) }
 }
 
-// Yeni surum varken kenar sutununda kalici bag: toast 3 saniyede gider, kaciran gormezdi.
+// Yeni surum varken kenar sutununda kalici dugme: toast 3 saniyede gider, kaciran gormezdi.
 function guncelleBag() {
   const n = $('upd')
   n.hidden = !update?.available
-  if (!n.hidden) { n.href = update.url; n.textContent = t('newVersion', { v: update.latest }) }
+  n.disabled = guncelleniyor
+  if (!n.hidden) n.textContent = guncelleMetni()
 }
+let guncelleniyor = false
+const guncelleMetni = () => t(guncelleniyor ? 'updating' : update.install ? 'updateNow' : 'newVersion', { v: update.latest })
 
-// ponytail: sadece haber verir; indirip kurma electron-updater ile sonra.
+// Indirir, kurar, uygulama yeniden acilir. Kurulamayan yerde (macOS, tarayici) ya da hata olunca indirme sayfasi.
+async function guncelle() {
+  if (!update.install) return window.open(update.url, '_blank', 'noreferrer')
+  const ciz = (v) => { guncelleniyor = v; guncelleBag(); if ($('keys').open) showKeys() }
+  const iste = (install) => api('/update', { method: 'POST', body: JSON.stringify({ v: update.latest, install }) })
+  ciz(true)
+  try {
+    await iste(false)
+    const yarim = editing || [...document.querySelectorAll('#main textarea, #main input.edit')].some((n) => n.value.trim())
+    if (yarim && !confirm(t('unsaved'))) return ciz(false)
+    await iste(true) // uygulama birazdan kapanir, dugme "guncelleniyor"da kalir
+  } catch {
+    update.install = false // dugme artik indirme sayfasini acar
+    ciz(false)
+    say(t('installFailed'))
+  }
+}
+$('upd').onclick = guncelle
+
 async function checkUpdate(elle) {
   const once = update?.latest
   const u = await api('/update').catch(() => null)

@@ -173,9 +173,9 @@ pub fn show(app: &mut App, ctx: &egui::Context) {
                     _ if app.installed => drop(ui.label(RichText::new(t("restartNote")).size(13.0).color(p.faint))),
                     _ if app.updating => drop(ui.label(RichText::new(t("updating")).size(13.0).color(p.faint))),
                     Some(v) => {
-                        install = crate::update::can_install() && w::link(ui, &p, &tr.t("updateNow", &[("v", v)]), LK::Ok).clicked();
-                        // indirme sayfasi hep durur: kurulum olmazsa elle indirilir
-                        page = w::link(ui, &p, &tr.t("newVersion", &[("v", v)]), LK::Plain).clicked();
+                        let can = app.can_update();
+                        let hit = w::link(ui, &p, &tr.t(if can { "updateNow" } else { "newVersion" }, &[("v", v)]), LK::Ok).clicked();
+                        (install, page) = (can && hit, !can && hit);
                     }
                     None => check = w::link(ui, &p, &t("checkUpdate"), LK::Plain).clicked(),
                 }

@@ -51,8 +51,10 @@ store.setBackup(config().backup)
 let configHook = null // electron.js global kisayoyu/acilista baslatmayi yeniden uygulasin diye
 const onConfig = (fn) => (configHook = fn)
 
-// Guncelleme denetimi: GitHub'in son surum API'si (hesap/sunucu gerekmez). Simdilik
-// sadece "yeni surum var" der; indirme/kurma electron-updater ile sonra.
+// Guncelleme denetimi: GitHub'in son surum API'si (hesap/sunucu gerekmez). Indirme/kurma
+// electron.js'te (update.js); kanca yoksa (tarayici, gelistirme, macOS) sayfa indirme sayfasina baglanir.
+let updateHook = null // { can(v), download(v), install(v) }
+const onUpdate = (h) => (updateHook = h)
 // Beta (0.4.3-beta.1) kendi numarasinin kararli surumunden eski sayilir.
 // shortcut: iki beta birbiriyle karsilastirilmaz; releases/latest beta dondurmez, beta kanali acilirsa eklenir.
 const UPDATE_URL = process.env.NOTIX_UPDATE_URL || 'https://api.github.com/repos/mertokan/notix/releases/latest'
@@ -62,7 +64,11 @@ async function checkUpdate() {
   if (!r.ok) throw fail(502, `guncelleme sunucusu ${r.status}`)
   const j = await r.json()
   const latest = String(j.tag_name || j.version || '').replace(/^v/, '')
-  return { current: VERSION, latest, url: j.html_url || null, available: !!latest && newer(latest, VERSION) }
+  const available = !!latest && newer(latest, VERSION)
+  const install = available && !!updateHook?.can(latest)
+  // arka planda insin, dugmeye basinca bekletmesin; hata olursa basinca yeniden denenir
+  if (install && config().autoUpdate) updateHook.download(latest).catch((e) => console.warn('notix: guncelleme', e.message))
+  return { current: VERSION, latest, url: j.html_url || null, available, install }
 }
 
 // Hizli ekleme kutusu proje listesini acinca pencere buyusun diye. Ayri bir IPC
@@ -116,6 +122,12 @@ async function api(req, res, url) {
     const dir = pickHook ? await pickHook() : null
     if (dir) writeConfig({ dir })
     return send(res, 200, { dir: dir || null })
+  }
+  if (kind === 'update' && m === 'POST') { // {v, install}: once indirir; install ile kurar ve uygulama kapanir
+    const { v, install } = await readBody(req)
+    if (!updateHook?.can(String(v)) || !newer(String(v), VERSION)) throw fail(400, 'guncelleme kurulamaz')
+    try { await updateHook[install === true ? 'install' : 'download'](String(v)) } catch (e) { throw fail(502, 'guncelleme: ' + e.message) }
+    return send(res, 200, { ok: true })
   }
   if (kind === 'update') return send(res, 200, await checkUpdate())
   if (kind === 'search') return send(res, 200, store.search(url.searchParams.get('q') || ''))
@@ -247,5 +259,5 @@ function start(port = PORT) {
   return server
 }
 
-module.exports = { start, PORT, TOKEN, config, onConfig, onWindow, onOpen, onPick, newer }
+module.exports = { start, PORT, TOKEN, config, onConfig, onWindow, onOpen, onPick, onUpdate, newer }
 if (require.main === module) start()

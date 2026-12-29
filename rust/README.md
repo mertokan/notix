@@ -29,7 +29,7 @@ karsilastirilir, ve kokteki `mcp.test.js` degistirilmeden Rust binary'sine karsi
 ## Guncelleme
 
 Acilista (ayardan kapatilabilir) ve Ayarlar'daki "Guncellemeleri denetle" ile GitHub'daki son surume
-bakar. Yeni surum varsa "guncelle" onu indirir, `notix` dosyasini degistirir ve yeniden baslar; eski
+bakar. Yeni surum varsa arka planda indirir; "guncelle" `notix` dosyasini degistirir ve yeniden baslar; eski
 dosya yaninda `notix.old` olarak kalir (geri donmek icin adini geri cevir). Kendiliginden kurmaz.
 Pencere acmadan: `notix --update`. Sistemdeki `curl` ve `tar` kullanilir.
 

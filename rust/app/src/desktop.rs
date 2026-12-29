@@ -417,6 +417,15 @@ impl Desktop {
         std::thread::spawn(move || send(&tx, &ctx, Event::Update(crate::update::check())));
     }
 
+    /// Yeni surumu arka planda indirir; hata olursa sessiz kalir, "guncelle"ye basinca yeniden denenir.
+    pub fn download_update(&self, v: String) {
+        std::thread::spawn(move || {
+            if let Err(e) = crate::update::download(&v) {
+                eprintln!("notix: guncelleme: {e}");
+            }
+        });
+    }
+
     /// Surumu indirip exe'yi degistirir (saniyeler surer, ayri thread); sonuc Event::Installed ile gelir.
     pub fn install_update(&self, v: String) {
         let (tx, ctx) = (self.tx.clone(), self.ctx.clone());

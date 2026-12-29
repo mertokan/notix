@@ -96,8 +96,9 @@ aside {
 }
 .mark::before { content: ""; width: 9px; height: 9px; background: var(--patina); }
 
-#upd { padding: 7px 10px; border: 1px solid var(--patina); border-radius: 6px; background: var(--raise); color: var(--patina); font-size: 13px; text-align: center; text-decoration: none; }
+#upd { padding: 7px 10px; border: 1px solid var(--patina); border-radius: 6px; background: var(--raise); color: var(--patina); font-size: 13px; }
 #upd:hover { color: var(--vellum); }
+#upd:disabled { opacity: .7; cursor: default; }
 #upd[hidden] { display: none; }
 
 #newp {

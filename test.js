@@ -201,6 +201,30 @@ test('proje silme = .trash e tasima', () => {
   assert.equal(fs.readdirSync(path.join(store.DIR, '.trash')).filter((f) => f.startsWith(slug + '-')).length, 1)
 })
 
+test('guncelleme indirme: ozet tutmazsa dosya birakmaz, tutarsa bir kez iner; surum yol tasiyamaz', async () => {
+  const { asset, download } = require('./update')
+  for (const v of ['../../x', '1.2.3/..', '1.2.3?x', '1.2', '']) assert.equal(asset(v, 'win32'), null)
+  assert.equal(asset('1.2.3', 'darwin'), null)
+  const govde = Buffer.from('kurulum'), a = { file: 'Notix-Setup-1.2.3.exe', yml: 'latest.yml' }
+  let ozet = 'yanlis', indirme = 0
+  const srv = require('node:http').createServer((q, r) => {
+    if (q.url.endsWith('.yml')) return r.end(`version: 1.2.3\npath: ${a.file}\nsha512: ${ozet}\n`)
+    indirme++
+    r.end(govde)
+  })
+  await new Promise((ok) => srv.listen(0, '127.0.0.1', ok))
+  const dir = path.join(store.DIR, '..', path.basename(store.DIR) + '-indir'), o = { base: `http://127.0.0.1:${srv.address().port}`, a }
+  try {
+    await assert.rejects(download('1.2.3', dir, o), /ozet/)
+    assert.deepEqual(fs.readdirSync(dir), [])
+    ozet = require('node:crypto').createHash('sha512').update(govde).digest('base64')
+    const [f] = await Promise.all([download('1.2.3', dir, o), download('1.2.3', dir, o)])
+    await download('1.2.3', dir, o)
+    assert.equal(fs.readFileSync(f, 'utf8'), 'kurulum')
+    assert.equal(indirme, 2)
+  } finally { srv.closeAllConnections(); srv.close(); fs.rmSync(dir, { recursive: true, force: true }) }
+})
+
 test('surum karsilastirma: sadece daha yeni olan guncelleme sayilir', () => {
   process.env.NOTIX_HOME = store.DIR // token/ayar repo'ya degil gecici dizine yazilsin
   const { newer } = require('./server')

@@ -23,6 +23,7 @@
       "electron.js",
       "server.js",
       "store.js",
+      "update.js",
       "mcp.js",
       "package.json",
       "public/**"

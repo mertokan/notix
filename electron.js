@@ -14,7 +14,8 @@ if (!process.env.NOTIX_DIR) {
   if (dir && fs.existsSync(dir)) process.env.NOTIX_DIR = dir
   else if (app.isPackaged) process.env.NOTIX_DIR = path.join(app.getPath('documents'), 'Notix')
 }
-const { start, PORT, TOKEN, config, onConfig, onWindow, onOpen, onPick } = require('./server')
+const { start, PORT, TOKEN, config, onConfig, onWindow, onOpen, onPick, onUpdate } = require('./server')
+const guncelle = require('./update')
 const store = require('./store')
 
 // Acilir listeler/kaydirma cubuklari Chromium'un kendi ciziminde: sayfa CSS'i
@@ -89,6 +90,19 @@ onPick(async () => {
   setTimeout(() => { app.relaunch(); app.exit(0) }, 500)
   return r.filePaths[0]
 })
+
+// Kendini guncelleme yalniz kurulu surumde. Kurulum baslayinca cikilir; yeni surum kendiliginden acilir.
+if (app.isPackaged) {
+  const dir = path.join(app.getPath('userData'), 'guncelleme')
+  onUpdate({
+    can: (v) => !!guncelle.asset(v),
+    download: (v) => guncelle.download(v, dir),
+    install: async (v) => {
+      await guncelle.install(await guncelle.download(v, dir), app)
+      setTimeout(() => app.quit(), 300) // sayfa cevabi alsin
+    },
+  })
+}
 
 // Tarihi gelmis isler: gun basina bir bildirim. shortcut: bellekte tutuluyor, yeniden baslatinca bir kez daha gelir.
 const yerelBugun = () => { const d = new Date(); return new Date(d - d.getTimezoneOffset() * 6e4).toISOString().slice(0, 10) }

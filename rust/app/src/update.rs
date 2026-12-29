@@ -5,7 +5,7 @@
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::OnceLock;
+use std::sync::{Mutex, OnceLock};
 
 const API: &str = "https://api.github.com/repos/mertokan/notix/releases/latest";
 /// Indirme sayfasi sabit: API cevabindaki adres acilmaz.
@@ -77,25 +77,53 @@ pub fn can_install() -> bool {
 static SWAPPED: OnceLock<PathBuf> = OnceLock::new();
 static RELAUNCH: AtomicBool = AtomicBool::new(false);
 
-/// Surumu indirir, calisan exe'nin yerine koyar; eskisi yaninda `notix.old` olarak kalir (elle geri donus).
+/// Arka plandaki indirme ile "guncelle" ayni klasoru kullanir: ikincisi birincinin bitmesini bekler.
+static BUSY: Mutex<()> = Mutex::new(());
+
+/// exe'nin klasoru: ayni surucude ki yer degistirme tek rename olsun; yazilamiyorsa indirme basinda biter
+fn work_dir(exe: &Path) -> Result<PathBuf, &'static str> {
+    Ok(exe.parent().ok_or("exe klasoru yok")?.join(".notix-update"))
+}
+
+/// Surumu onceden indirir, kurmaz: "guncelle"ye basinca beklenmesin. Inmisse hemen doner.
+pub fn download(v: &str) -> Result<(), &'static str> {
+    let _busy = BUSY.lock().unwrap_or_else(|e| e.into_inner());
+    let exe = std::env::current_exe().map_err(|_| "exe yolu yok")?;
+    fetch(v, &work_dir(&exe)?).map(drop)
+}
+
+/// Surumu (inmemisse indirip) calisan exe'nin yerine koyar; eskisi yaninda `notix.old` olarak kalir (elle geri donus).
 /// Adres API cevabindan alinmaz: bu deponun release adresi + dogrulanmis surumle kurulur.
 /// shortcut: imza/ozet dogrulamasi yok (derlemeler imzasiz), guven = https + GitHub; imzali derleme gelince imza kontrolu.
 pub fn install(v: &str) -> Result<(), &'static str> {
-    let (name, ext) = asset().ok_or("bu platform icin derleme yok")?;
-    if !version_ok(v) {
-        return Err("surum gecersiz");
-    }
+    let _busy = BUSY.lock().unwrap_or_else(|e| e.into_inner());
     let exe = std::env::current_exe().map_err(|_| "exe yolu yok")?;
-    // exe'nin klasoru: ayni surucude ki yer degistirme tek rename olsun; yazilamiyorsa burada biter
-    let work = exe.parent().ok_or("exe klasoru yok")?.join(".notix-update");
-    let _ = std::fs::remove_dir_all(&work);
-    std::fs::create_dir_all(&work).map_err(|_| "klasore yazilamiyor")?;
-    let r = fetch_and_swap(v, name, ext, &exe, &work);
+    let work = work_dir(&exe)?;
+    let r = fetch(v, &work).and_then(|new| swap(&exe, &new));
     let _ = std::fs::remove_dir_all(&work);
     r
 }
 
-fn fetch_and_swap(v: &str, name: &str, ext: &str, exe: &Path, work: &Path) -> Result<(), &'static str> {
+/// Yeni exe'yi `work` icine indirir. `hazir-<surum>` adi yalniz tam cikarilmis dosyaya verilir: yarida kesilen indirme hazir sayilmaz.
+fn fetch(v: &str, work: &Path) -> Result<PathBuf, &'static str> {
+    let (name, ext) = asset().ok_or("bu platform icin derleme yok")?;
+    if !version_ok(v) {
+        return Err("surum gecersiz");
+    }
+    let ready = work.join(format!("hazir-{v}"));
+    if ready.is_file() {
+        return Ok(ready);
+    }
+    let _ = std::fs::remove_dir_all(work);
+    std::fs::create_dir_all(work).map_err(|_| "klasore yazilamiyor")?;
+    let r = fetch_new(v, name, ext, work).and_then(|new| std::fs::rename(new, &ready).map_err(|_| "indirilen dosya tasinamadi"));
+    if r.is_err() {
+        let _ = std::fs::remove_dir_all(work);
+    }
+    r.map(|()| ready)
+}
+
+fn fetch_new(v: &str, name: &str, ext: &str, work: &Path) -> Result<PathBuf, &'static str> {
     let ok = |c: &mut Command| c.stdout(Stdio::null()).status().is_ok_and(|s| s.success());
     let (folder, bin) = (format!("notix-rs-v{v}-{name}"), if cfg!(windows) { "notix.exe" } else { "notix" });
     let archive = work.join(format!("a.{ext}"));
@@ -111,6 +139,11 @@ fn fetch_and_swap(v: &str, name: &str, ext: &str, exe: &Path, work: &Path) -> Re
     if !std::fs::metadata(&new).is_ok_and(|m| m.is_file() && m.len() > 1_000_000) {
         return Err("arsivde exe yok");
     }
+    let _ = std::fs::remove_file(&archive);
+    Ok(new)
+}
+
+fn swap(exe: &Path, new: &Path) -> Result<(), &'static str> {
     // calisan exe silinemez ama tasinabilir; yenisi yerlesmezse eskisi geri konur
     let old = exe.with_extension("old");
     // onceki guncellemenin notix.old'u hala calisiyor olabilir (acik --mcp sunuculari): o da silinemez,
@@ -122,7 +155,7 @@ fn fetch_and_swap(v: &str, name: &str, ext: &str, exe: &Path, work: &Path) -> Re
         std::fs::rename(&old, free).map_err(|_| "eski kopya tasinamadi")?;
     }
     std::fs::rename(exe, &old).map_err(|_| "eski exe tasinamadi")?;
-    if std::fs::rename(&new, exe).is_err() {
+    if std::fs::rename(new, exe).is_err() {
         let _ = std::fs::rename(&old, exe);
         return Err("yeni exe yerlestirilemedi");
     }
@@ -158,7 +191,7 @@ mod tests {
         assert_eq!(latest(br#"{"tag_name":"v0.4.2","html_url":"https://x"}"#).as_deref(), Some("0.4.2"));
         // surum indirme adresine de girer: yol ya da sorgu tasiyan hicbir sey gecmemeli
         for bad in ["../../x", "1.2.3/../..", "1.2.3?x", "1.2", "1.2.3.4", "1.2.x", "+1.2.3", ""] {
-            assert!(!version_ok(bad) && install(bad).is_err(), "{bad}");
+            assert!(!version_ok(bad) && install(bad).is_err() && download(bad).is_err(), "{bad}");
         }
         for bad in [&br#"{"tag_name":"v0.4"}"#[..], br#"{"tag_name":"v1.2.3-beta"}"#, br#"{"tag_name":"<b>1.2.3"}"#, br#"{"tag_name":7}"#, b"{}", b"<html>"] {
             assert_eq!(latest(bad), None, "{}", String::from_utf8_lossy(bad));
@@ -181,6 +214,7 @@ mod tests {
         assert_ne!(check(), Check::Failed);
         // olmayan surum: indirme 404, calisan exe'ye dokunulmaz
         let exe = std::env::current_exe().unwrap();
+        assert_eq!(download("0.0.1"), Err("indirilemedi"));
         assert_eq!(install("0.0.1"), Err("indirilemedi"));
         assert!(exe.is_file() && !exe.with_extension("old").exists() && !exe.with_file_name(".notix-update").exists());
     }

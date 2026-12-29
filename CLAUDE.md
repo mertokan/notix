@@ -102,7 +102,9 @@ notes/<slug>.md  →  store.js  →  server.js (127.0.0.1)  →  public/ (vanill
   ve `NOTIX_DIR`=Belgeler/Notix verir; app.asar salt okunur. Ayarlardaki
   `openAtLogin` → `app.setLoginItemSettings` (sadece paketliyken, yoksa electron.exe
   kayda girer). `autoUpdate` → açılışta `GET /api/update` GitHub releases'tan son
-  sürümü okur, sadece "yeni sürüm var" der; indirme/kurma yok (electron-updater sonra).
+  sürümü okur, varsa arka planda indirir (`update.js`; `latest*.yml` sha512 özetiyle doğrular). Düğme
+  `POST /api/update` ile kurar: Windows'ta NSIS sessiz kurulum, Linux'ta AppImage yer değişimi. macOS'ta
+  (imzasız) ve hata olunca indirme sayfası açılır. Kullanıcı basmadan kurmaz.
 - **mcp.js** — dosya erişimi olmayan istemciler için MCP sunucusu: stdio, satır
   ayrımlı JSON-RPC, SDK yok. `store`'u doğrudan çağırır (uygulama kapalıyken de
   çalışır); `expect` zorunlu, silme aracı yok. İstemciye yapıştırılacak ayarı
@@ -137,9 +139,10 @@ karşılaştırılıyor). HTTP API yok (Electron'da arayüzle sunucu arasındaki
 (ikisi verilmezse çalışmaz: selftest not klasöründeki `notix.md`'yi yazar).
 Güncelleme (`update.rs`): denetim `server.js`'tekiyle aynı adresi sorar; ayarlardaki "güncelle"
 (ya da `notix --update`) release dosyasını indirip çalışan exe'nin yerine koyar, eskisi `notix.old`
-kalır, sonra yeniden başlar. Kendiliğinden kurmaz. HTTP/arşiv crate'i yok: işletim sisteminin
+kalır, sonra yeniden başlar. `autoUpdate` açıksa yeni sürüm arka planda
+`.notix-update/`'e iner; kendiliğinden kurmaz. HTTP/arşiv crate'i yok: işletim sisteminin
 `curl` ve `tar`'ı çağrılır; indirme adresi API cevabından değil sabit release adresinden kurulur
-(`--shot` altında ağa çıkılmaz). Electron tarafı yalnız haber verir.
+(`--shot` altında ağa çıkılmaz).
 Release: `v*` etiketi Electron ve Rust derlemelerini aynı taslak release'e yükler.
 
 ## Bağımlılıklar
