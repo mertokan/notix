@@ -62,6 +62,8 @@ pub struct App {
     pub update: Option<String>,
     /// denetimi kullanici istedi: "guncel" / "denetlenemedi" de soylenir
     pub update_asked: bool,
+    /// son denetim: uygulama gunlerce tepside kalir, yalniz acilista sormak yetmez
+    update_at: Instant,
     /// "guncelle" suruyor (indirme)
     pub updating: bool,
     /// yeni exe yerinde, yeniden baslatma bekliyor
@@ -231,6 +233,7 @@ impl App {
             inject: vec![],
             update: None,
             update_asked: false,
+            update_at: Instant::now(),
             updating: false,
             installed: false,
         };
@@ -532,12 +535,45 @@ impl App {
         let asked = std::mem::take(&mut self.update_asked);
         match c {
             Check::New(v) => {
-                self.say(self.tf("updateAvail", &[("v", &v)]));
+                // ayni surum 6 saatte bir yeniden soylenmesin; kenar sutunundaki dugme zaten durur
+                if asked || self.update.as_ref() != Some(&v) {
+                    self.say(self.tf("updateAvail", &[("v", &v)]));
+                }
                 self.update = Some(v);
             }
             Check::Current if asked => self.say(self.t("upToDate")),
             Check::Failed if asked => self.say(self.t("updateFailed")),
             _ => {}
+        }
+    }
+
+    pub fn start_update(&mut self) {
+        if let Some(v) = self.update.clone().filter(|_| !self.updating && !self.installed) {
+            self.updating = true;
+            self.desktop.install_update(v);
+        }
+    }
+
+    /// Yeni surum varken kenar sutununun ustunde kalici dugme: toast 3 saniyede gider, kaciran gormezdi.
+    fn update_notice(&mut self, ui: &mut egui::Ui) {
+        let Some(v) = self.update.clone() else { return };
+        let p = self.pal;
+        let can = crate::update::can_install();
+        let text = if self.installed {
+            self.t("restartNote")
+        } else if self.updating {
+            self.t("updating")
+        } else {
+            self.tf(if can { "updateNow" } else { "newVersion" }, &[("v", &v)])
+        };
+        let label = egui::RichText::new(text).size(13.0).color(p.patina);
+        let b = egui::Button::new(label).wrap().fill(p.raise).stroke(Stroke::new(1.0, p.patina)).min_size(vec2(ui.available_width(), 32.0));
+        if ui.add_enabled(!self.updating && !self.installed, b).clicked() {
+            if can {
+                self.start_update();
+            } else {
+                Desktop::open_url(crate::update::PAGE);
+            }
         }
     }
 
@@ -659,6 +695,10 @@ impl eframe::App for App {
                 self.reload(true);
             }
         }
+        if self.shot.is_none() && self.cfg.auto_update && !self.updating && !self.installed && self.update_at.elapsed() > Duration::from_secs(6 * 3600) {
+            self.update_at = Instant::now();
+            self.desktop.check_update();
+        }
         if self.searching() && self.find != self.last_find {
             self.refresh_hits();
         }
@@ -694,6 +734,7 @@ impl App {
             ui.painter().rect_filled(r, 0.0, p.patina);
             ui.label(w::mono("N\u{2009}O\u{2009}T\u{2009}I\u{2009}X", 12.0, p.dim).strong());
         });
+        self.update_notice(ui);
         let hint = self.t("newProject");
         let (r, plus, rect) = w::field(ui, &p, &mut self.new_project, &hint, Some("+"));
         self.rec("newp", rect);

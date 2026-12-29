@@ -560,6 +560,7 @@ function statik() {
   $('help').textContent = '⚙ ' + t('settings')
   $('help').title = t('settingsKey', { k: keys.help || '?' })
   $('keys').setAttribute('aria-label', t('settings'))
+  guncelleBag()
   const w = $('where').firstChild
   if (w) w.title = t('openDir')
 }
@@ -654,10 +655,20 @@ async function pickDir() {
   if (r?.dir) { info.dir = r.dir; showKeys(); say(t('restarting')) }
 }
 
+// Yeni surum varken kenar sutununda kalici bag: toast 3 saniyede gider, kaciran gormezdi.
+function guncelleBag() {
+  const n = $('upd')
+  n.hidden = !update?.available
+  if (!n.hidden) { n.href = update.url; n.textContent = t('newVersion', { v: update.latest }) }
+}
+
 // ponytail: sadece haber verir; indirip kurma electron-updater ile sonra.
 async function checkUpdate(elle) {
-  update = await api('/update').catch(() => null)
-  if (update?.available) say(t('updateAvail', { v: update.latest }))
+  const once = update?.latest
+  const u = await api('/update').catch(() => null)
+  if (u || elle) update = u // sessiz denetim ag yokken bilinen surumu unutmasin
+  guncelleBag()
+  if (update?.available) { if (elle || update.latest !== once) say(t('updateAvail', { v: update.latest })) }
   else if (elle) say(t(update ? 'upToDate' : 'updateFailed')) // acilistaki denetim sessiz kalir
   if (elle) showKeys()
 }
@@ -787,6 +798,7 @@ api('/config').then((c) => {
   if (c.choices) choices = c.choices
   applyKeys(c.keys)
   if (desktop && c.keys.autoUpdate) checkUpdate()
+  setInterval(() => desktop && keys.autoUpdate && checkUpdate(), 6 * 36e5) // uygulama gunlerce tepside kalir
 }).catch(() => {})
 
 statik()

@@ -51,6 +51,7 @@ const STEPS: &[(&str, Setup)] = &[
     ("trash-dark-en", |a| { look(a, "en", "dark", "patina"); a.set_screen(Screen::Trash) }),
     ("settings-dark-en", |a| { look(a, "en", "dark", "patina"); proj(a); a.settings.open = true }),
     ("settings-update-en", |a| { look(a, "en", "dark", "patina"); proj(a); a.update = Some("9.9.9".into()); a.settings.open = true }),
+    ("proj-update-tr", |a| { look(a, "tr", "dark", "patina"); proj(a); a.update = Some("9.9.9".into()) }),
     ("doc-dark-en", |a| { look(a, "en", "dark", "patina"); proj(a); a.open_doc() }),
     ("search-dark-en", |a| { look(a, "en", "dark", "patina"); proj(a); a.find = "task".into() }),
     ("edit-dark-en", |a| {
@@ -509,11 +510,13 @@ external line
         check: |a| {
             let yeni = a.update.as_deref() == Some("9.9.9") && a.toast_text().is_some_and(|t| t.contains("9.9.9"));
             a.clear_toast();
+            a.on_update(Check::New("9.9.9".into()));
+            let tekrarsiz = a.toast_text().is_none();
             a.on_update(Check::Current);
             let sessiz = a.toast_text().is_none();
             a.update_asked = true;
             a.on_update(Check::Current);
-            yeni && sessiz && !a.update_asked && a.toast_text() == Some(a.t("upToDate"))
+            yeni && tekrarsiz && sessiz && !a.update_asked && a.toast_text() == Some(a.t("upToDate"))
         },
     },
     Test {

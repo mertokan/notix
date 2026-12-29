@@ -96,6 +96,10 @@ aside {
 }
 .mark::before { content: ""; width: 9px; height: 9px; background: var(--patina); }
 
+#upd { padding: 7px 10px; border: 1px solid var(--patina); border-radius: 6px; background: var(--raise); color: var(--patina); font-size: 13px; text-align: center; text-decoration: none; }
+#upd:hover { color: var(--vellum); }
+#upd[hidden] { display: none; }
+
 #newp {
   display: flex; align-items: center; gap: 4px; background: var(--ink);
   border: 1px solid var(--rule); border-radius: 6px; padding: 0 4px 0 9px;

@@ -211,9 +211,8 @@ pub fn show(app: &mut App, ctx: &egui::Context) {
     if page {
         Desktop::open_url(crate::update::PAGE);
     }
-    if let Some(v) = app.update.clone().filter(|_| install) {
-        app.updating = true;
-        app.desktop.install_update(v);
+    if install {
+        app.start_update();
     }
     if copy_mcp {
         ctx.copy_text(app.mcp_json());
