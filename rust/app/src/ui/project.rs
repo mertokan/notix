@@ -36,9 +36,27 @@ pub struct Doc {
 pub struct Add {
     pub kind: Kind,
     pub text: String,
+    /// secili tarih dugmesi: 0 bugun, 1 yarin
+    pub day: Option<u64>,
+}
+
+fn day_text(n: u64) -> String {
+    (chrono::Local::now().date_naive() + chrono::Days::new(n)).format("%Y-%m-%d").to_string()
+}
+
+/// Tarihi ilk satira ekler (gorev satiri o); elle yazilmis tarih varsa o gecerli.
+fn with_date(text: &str, date: &str) -> String {
+    let t = text.trim();
+    let (first, rest) = t.split_at(t.find('\n').unwrap_or(t.len()));
+    if notix_core::text::date_in(first).is_some() {
+        return t.to_string();
+    }
+    format!("{} @{date}{rest}", first.trim_end())
 }
 
 const OPS_W: f32 = 112.0;
+/// not ve baslik satirinda yalniz kopyala + sil
+const OPS_NOTE_W: f32 = 46.0;
 // uygulamadan eklenen resim 5 MB'la sinirli; elle konan fotograf da acilsin
 const IMG_BYTES: u64 = 20_000_000;
 const IMG_PIXELS: u64 = 32_000_000;
@@ -314,9 +332,18 @@ impl App {
         }
     }
 
+    /// Uzun bellek listeyi asagi iter: proje basina gizlenir, secim hatirlanir.
+    pub fn toggle_mem(&mut self) {
+        if let Some(l) = &mut self.loaded {
+            l.mem_hidden = !l.mem_hidden;
+            super::set_flag(&super::mem_flag(&l.project.slug), l.mem_hidden);
+        }
+    }
+
     fn mem_panel(&mut self, ui: &mut Ui, mem: &notix_core::Memory, project: &notix_core::Project) {
         let p = self.pal;
         let empty = mem.text.is_empty();
+        let hidden = !empty && self.loaded.as_ref().is_some_and(|l| l.mem_hidden);
         let fr = egui::Frame::new().fill(p.panel).stroke(Stroke::new(1.0, p.rule)).corner_radius(8.0).inner_margin(Margin { left: 14, right: 14, top: 10, bottom: 12 });
         let out = fr.show(ui, |ui| {
             ui.set_width(ui.available_width());
@@ -347,11 +374,19 @@ impl App {
                         if w::link(ui, &p, &self.t("cancel"), LK::Plain).clicked() {
                             self.cancel_mem(ui);
                         }
-                    } else if w::link(ui, &p, &self.t(if empty { "addMem" } else { "edit" }), LK::Plain).clicked() {
-                        self.mem_edit = self.cur.clone().map(|slug| MemEdit { slug, text: mem.text.clone(), expect: mem.text.clone() });
+                    } else {
+                        if w::link(ui, &p, &self.t(if empty { "addMem" } else { "edit" }), LK::Plain).clicked() {
+                            self.mem_edit = self.cur.clone().map(|slug| MemEdit { slug, text: mem.text.clone(), expect: mem.text.clone() });
+                        }
+                        if !empty && w::link(ui, &p, &self.t(if hidden { "memShow" } else { "memHide" }), LK::Plain).clicked() {
+                            self.toggle_mem();
+                        }
                     }
                 });
             });
+            if hidden && self.mem_edit.is_none() {
+                return;
+            }
             ui.add_space(6.0);
             if self.mem_edit.is_some() {
                 self.mem_editor(ui);
@@ -513,7 +548,7 @@ impl App {
                 ui.spacing_mut().item_spacing.x = 10.0;
                 let total = ui.available_width();
                 col(ui, 26.0, Align::Max, |ui| ui.add(egui::Label::new(mono((i + 1).to_string(), 11.0, p.faint)).selectable(false)));
-                let ops_w = if is_task { OPS_W } else { 24.0 };
+                let ops_w = if is_task { OPS_W } else { OPS_NOTE_W };
                 let box_w = 27.0 + ind;
                 let tw = (total - 26.0 - box_w - ops_w - 30.0).max(80.0);
                 col(ui, box_w, Align::Min, |ui| {
@@ -545,7 +580,7 @@ impl App {
                         let (r, url) = md::rich(ui, md::layout(&segs, &st), tw);
                         if let Some(u) = url {
                             Desktop::open_url(&u);
-                        } else if is_task && r.clicked() && self.commit_edit() {
+                        } else if r.clicked() && self.commit_edit() {
                             self.edit = self.cur.clone().map(|slug| Edit { slug, i, expect: text.clone(), text: text.clone(), fresh: true });
                         }
                         for s in &segs {
@@ -570,7 +605,7 @@ impl App {
             Shape::Vec(vec![Shape::rect_filled(rect, 6.0, super::theme::alpha(p.amber, 0.16 * f)), strip(super::theme::alpha(p.amber, f))])
         } else if hit {
             Shape::Vec(vec![Shape::rect_filled(rect, 6.0, p.hit), strip(p.patina)])
-        } else if hov && is_task {
+        } else if hov {
             Shape::rect_filled(rect, 6.0, p.panel)
         } else {
             Shape::Noop
@@ -636,13 +671,15 @@ impl App {
         let i = it.i();
         let is_task = matches!(it, Item::Task { .. });
         ui.spacing_mut().item_spacing.x = 2.0;
-        ui.horizontal(|ui| {
+        // sutun saga dayali: horizontal() sirayi tersine cevirirdi (× basta kalir, satirlarda hizasiz)
+        ui.with_layout(egui::Layout::left_to_right(Align::Min), |ui| {
             let btn = |ui: &mut Ui, g: &str, tip: &str, warn: bool| -> egui::Response {
                 let (rect, r) = ui.allocate_exact_size(vec2(20.0, 22.0), Sense::click());
-                let show = hov || r.has_focus() || r.hovered();
+                // silme hep soluk gorunur: uzerine gelmeden de bulunabilsin
+                let show = warn || hov || r.has_focus() || r.hovered();
                 if show {
                     let c = if r.hovered() { if warn { p.danger } else { p.patina } } else { p.faint };
-                    let gal = ui.painter().layout_no_wrap(g.to_string(), FontId::monospace(13.0), c);
+                    let gal = ui.painter().layout_no_wrap(g.to_string(), FontId::monospace(if warn { 16.0 } else { 13.0 }), c);
                     ui.painter().galley(rect.center() - gal.size() / 2.0, gal, c);
                 }
                 if r.has_focus() {
@@ -678,7 +715,7 @@ impl App {
                 ui.ctx().copy_text(text.to_string());
                 self.say(self.t("copied"));
             }
-            if is_task && btn(ui, "×", &self.t("delLine"), true).clicked() {
+            if btn(ui, "×", &self.t("delLine"), true).clicked() {
                 self.confirm = Some(Confirm::DelLine { i, text: text.to_string() });
             }
         });
@@ -727,12 +764,28 @@ impl App {
                     self.focus_add_again();
                 }
             }
+            if self.add.kind != Kind::Note {
+                ui.add_space(10.0);
+                for (n, name) in [(0, "today"), (1, "tomorrow")] {
+                    let on = self.add.day == Some(n);
+                    let label = RichText::new(self.t(name)).size(13.0);
+                    if ui.selectable_label(on, label).on_hover_text(format!("@{}", day_text(n))).clicked() {
+                        self.add.day = (!on).then_some(n);
+                        self.focus_add_again();
+                    }
+                }
+            }
         });
         if submit && !self.add.text.trim().is_empty() {
             let slug = self.cur.clone().unwrap_or_default();
-            match self.store.add_task(&slug, &self.add.text, self.add.kind) {
+            let text = match self.add.day.filter(|_| self.add.kind != Kind::Note) {
+                Some(n) => with_date(&self.add.text, &day_text(n)),
+                None => self.add.text.clone(),
+            };
+            match self.store.add_task(&slug, &text, self.add.kind) {
                 Ok(()) => {
                     self.add.text.clear();
+                    self.add.day = None;
                     self.reload(false);
                     self.focus_add_again();
                     self.scroll_end = true;
@@ -897,5 +950,12 @@ mod tests {
         assert!(load_image(&png, 39).is_none());
         assert!(load_image(&svg, 8192).is_none());
         let _ = std::fs::remove_dir_all(d);
+    }
+
+    #[test]
+    fn tarih_ilk_satira_eklenir_yazilan_tarih_ezilmez() {
+        assert_eq!(super::with_date("  sut al ", "2026-12-30"), "sut al @2026-12-30");
+        assert_eq!(super::with_date("a \n  - b", "2026-12-30"), "a @2026-12-30\n  - b");
+        assert_eq!(super::with_date("a @2027-01-01", "2026-12-30"), "a @2027-01-01");
     }
 }

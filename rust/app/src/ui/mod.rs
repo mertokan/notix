@@ -43,6 +43,8 @@ pub enum Confirm {
 pub struct Loaded {
     pub project: Project,
     pub mem: Memory,
+    /// bellek paneli bu projede daraltilmis
+    pub mem_hidden: bool,
 }
 
 pub struct App {
@@ -112,6 +114,11 @@ pub struct App {
 /// Kucuk kalici bayraklar (rehber goruldu, bitmisleri gizle): Config::home() altinda bos dosya.
 pub fn flag(name: &str) -> bool {
     Config::home().join(name).exists()
+}
+
+/// Bellegi gizlenen projenin isaret dosyasi (slug: a-z 0-9 -).
+pub fn mem_flag(slug: &str) -> String {
+    format!("mem-hide-{slug}")
 }
 
 pub fn set_flag(name: &str, on: bool) {
@@ -369,10 +376,10 @@ impl App {
                 self.snap = snap;
                 if let Some(e) = &mut self.edit {
                     // acik kutu satirini izlesin, yerine gecen baska satira yapismasin
-                    let same = project.items.iter().filter(|x| matches!(x, notix_core::Item::Task { text, .. } if *text == e.expect));
+                    let same = project.items.iter().filter(|x| x.text() == e.expect);
                     e.i = same.map(|x| x.i()).min_by_key(|i| i.abs_diff(e.i)).unwrap_or(usize::MAX);
                 }
-                self.loaded = Some(Loaded { project, mem });
+                self.loaded = Some(Loaded { mem_hidden: flag(&mem_flag(&project.slug)), project, mem });
             }
             // dosya disaridan silindi/tasindi; kaydedilmemis metin varsa ekranda kalsin
             Err(e) if e.code == notix_core::Code::Missing && !self.unsaved() => {

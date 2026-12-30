@@ -357,10 +357,17 @@ function mediaFile(name) {
 function updateTask(slug, i, { expect, done, text, remove: rm }) {
   const lines = readLines(slug)
   const m = TASK.exec(lines[i] ?? '')
-  if (!m) throw bad(409, 'satir degismis')
+  const yeni = text != null ? String(text).replace(/[\r\n]+/g, ' ').trim() : null
+  if (!m) { // serbest metin ya da baslik: yalniz duzenlenir/silinir, expect sart (satirin gorev olmadigi bilerek istendi)
+    const [, on, eski] = /^(#{1,6} |\s*)([^]*)$/.exec(lines[i] ?? '')
+    if (expect == null || !eski.trim() || (on[0] === '#' ? eski : eski.trim()) !== expect || (!rm && yeni == null)) throw bad(409, 'satir degismis')
+    if (rm) lines.splice(i, 1)
+    else lines[i] = on + yeni
+    return writeLines(slug, lines)
+  }
   if (expect != null && m[3] !== expect) throw bad(409, 'satir degismis')
   if (rm) lines.splice(i, 1)
-  else lines[i] = `${m[1]}- [${(done ?? m[2] !== ' ') ? 'x' : ' '}] ${text != null ? String(text).replace(/[\r\n]+/g, ' ').trim() : m[3]}`
+  else lines[i] = `${m[1]}- [${(done ?? m[2] !== ' ') ? 'x' : ' '}] ${yeni ?? m[3]}`
   writeLines(slug, lines)
 }
 

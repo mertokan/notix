@@ -69,7 +69,7 @@ request needs the header `x-notix-token: <contents of the .notix-token file>`.
 | `POST /api/projects` | `{title}` |
 | `PATCH /api/projects/:slug` | `{title}` — renames the heading line and the file |
 | `POST /api/projects/:slug/tasks` | `{text, kind?}` — `kind`: `task` (default), `sub` (indented), `note` (free text) |
-| `PATCH /api/projects/:slug/tasks/:i` | `{expect, done?, text?}` — `{expect, move:"up"\|"down"}` reorders, `{expect, to:"target-slug"}` moves to another project |
+| `PATCH /api/projects/:slug/tasks/:i` | `{expect, done?, text?}` — `{expect, move:"up"\|"down"}` reorders, `{expect, to:"target-slug"}` moves to another project. Note and heading lines take only `text` (and `DELETE`), and `expect` is required |
 | `GET /api/search?q=` | search lines in all projects (at least 2 characters) |
 | `GET /api/due?d=YYYY-MM-DD` | open tasks due up to that day (all projects) |
 | `DELETE /api/projects/:slug/tasks/:i?expect=…` | |

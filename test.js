@@ -225,6 +225,18 @@ test('guncelleme indirme: ozet tutmazsa dosya birakmaz, tutarsa bir kez iner; su
   } finally { srv.closeAllConnections(); srv.close(); fs.rmSync(dir, { recursive: true, force: true }) }
 })
 
+test('not ve baslik satiri duzenlenir/silinir; expect tutmazsa dokunulmaz', () => {
+  const slug = store.create('Not satiri')
+  store.addTask(slug, 'ilk not', 'note')
+  const it = store.parse(slug).items.find((x) => x.text === 'ilk not')
+  assert.throws(() => store.updateTask(slug, it.i, { remove: true }), { code: 409 })
+  assert.throws(() => store.updateTask(slug, it.i, { expect: 'baska', remove: true }), { code: 409 })
+  store.updateTask(slug, it.i, { expect: 'ilk not', text: 'yeni not' })
+  assert.equal(store.parse(slug).items[it.i].text, 'yeni not')
+  store.updateTask(slug, it.i, { expect: 'yeni not', remove: true })
+  assert.ok(!store.parse(slug).items.some((x) => x.text === 'yeni not'))
+})
+
 test('surum karsilastirma: sadece daha yeni olan guncelleme sayilir', () => {
   process.env.NOTIX_HOME = store.DIR // token/ayar repo'ya degil gecici dizine yazilsin
   const { newer } = require('./server')

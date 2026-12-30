@@ -44,7 +44,7 @@ function say(msg) {
 const oops = (e) => { say(e.status === 409 && e.raw !== 'bu isimde proje var' ? t('changedRefreshed') : t('failed', { e: e.message })); open_(cur) }
 
 // Yerel gun: sunucunun degil kullanicinin takvimi esas (toISOString UTC verir).
-const bugun = () => { const d = new Date(); return new Date(d - d.getTimezoneOffset() * 6e4).toISOString().slice(0, 10) }
+const bugun = (ekle = 0) => { const d = new Date(); d.setDate(d.getDate() + ekle); return new Date(d - d.getTimezoneOffset() * 6e4).toISOString().slice(0, 10) }
 
 async function loadProjects() {
   const [list, bin, due] = await Promise.all([api('/projects'), api('/trash').catch(() => []), api('/due?d=' + bugun()).catch(() => [])])
@@ -62,10 +62,12 @@ async function loadProjects() {
 // degisiklik = dosyayi baskasi yazmis; o satir amber yanar.
 let snap = new Map()
 
+let gun = null // ekleme kutusunda secili tarih: 0 bugun, 1 yarin
+
 async function open_(slug, poll) {
   if (!slug || finding() || editing) return
   const ayni = slug === cur
-  if (!ayni) { hi = null; cur = slug }
+  if (!ayni) { hi = null; gun = null; cur = slug }
   view = null // vurgu sadece gelinen projede kalir
   const [p, mem] = await Promise.all([
     api('/projects/' + slug),
@@ -99,8 +101,16 @@ async function open_(slug, poll) {
       el('div', { className: 'yaz' }, ekleKutusu(metin), el('button', { textContent: t('add') })),
       el('div', { className: 'turler', role: 'radiogroup', ariaLabel: t('lineKind') },
         ...[['task', '[ ]', 'kindTask'], ['sub', '↳', 'kindSub'], ['note', '¶', 'kindNote']].map(([v, isaret, ad]) =>
-          el('label', {}, el('input', { type: 'radio', name: 'kind', value: v, checked: v === tur }),
-            el('span', { ariaHidden: 'true', textContent: isaret + ' ' }), t(ad))))))
+          // fareyle secince yazmaya devam edilsin; klavyede (detail 0) odak turlerde kalir
+          el('label', { onclick: (e) => e.detail && requestAnimationFrame(() => document.querySelector('.add textarea').focus()) }, el('input', { type: 'radio', name: 'kind', value: v, checked: v === tur }),
+            el('span', { ariaHidden: 'true', textContent: isaret + ' ' }), t(ad))),
+        ...['today', 'tomorrow'].map((ad, n) => {
+          return el('button', { type: 'button', className: 'gun', ariaPressed: String(gun === n), textContent: t(ad), title: '@' + bugun(n), onclick: () => {
+            gun = gun === n ? null : n
+            document.querySelectorAll('.gun').forEach((x, i) => { x.ariaPressed = String(gun === i) })
+            document.querySelector('.add textarea').focus()
+          } })
+        }))))
   if (metin) buyut(document.querySelector('.add textarea'))
 
   if (!poll) $('main').querySelector('.hit')?.scrollIntoView({ block: 'center' })
@@ -137,17 +147,23 @@ function bellekSatirlari(text) {
 }
 
 // baslik: dosyadaki gercek bolum basligi satiri (## Bellek, ## Memory…)
+const gizliBellek = () => { try { return JSON.parse(localStorage.notixMemHide || '[]') } catch { return [] } }
 function bellekPaneli(mem, baslik) {
+  const kapali = !!mem.text && gizliBellek().includes(cur)
   const govde = mem.text
     ? el('div', { className: 'mem-body txt' }, bellekSatirlari(mem.text))
     : el('p', { className: 'mem-bos', textContent: t('memEmpty') })
 
-  return el('section', { className: 'mem' + (mem.text ? '' : ' bos') },
+  return el('section', { className: 'mem' + (mem.text ? '' : ' bos') + (kapali ? ' kapali' : '') },
     el('div', { className: 'mem-bar' },
       el('span', { className: 'etiket', textContent: t('memory') }),
       el('span', { className: 'yol', textContent: mem.from >= 0 ? t('memWhere', { h: baslik ? '#'.repeat(baslik.level) + ' ' + baslik.text : '#', n: mem.from + 1 }) : t('memNone') }),
+      mem.text ? el('button', { className: 'link', ariaExpanded: String(!kapali), textContent: t(kapali ? 'memShow' : 'memHide'), onclick: () => {
+        localStorage.notixMemHide = JSON.stringify(kapali ? gizliBellek().filter((s) => s !== cur) : [...gizliBellek(), cur])
+        open_(cur)
+      } }) : null,
       el('button', { className: 'link', textContent: mem.text ? t('edit') : t('addMem'), onclick: (e) => bellekDuzenle(e.target.closest('.mem'), mem) })),
-    govde)
+    kapali ? null : govde)
 }
 
 function bellekDuzenle(panel, mem) {
@@ -194,31 +210,31 @@ const yazi = (it, props) => {
 
 function row(it, changed, ilkBaslik) {
   const ln = el('span', { className: 'ln', ariaHidden: 'true', textContent: String(it.i + 1) })
+  // Metin secerken duzenlemeye girmesin: parcayi kopyalamak icin secip birakmak yetsin. Baglanti acilir, duzenlemez.
+  const txt = yazi(it, { onclick: (e) => !e.target.closest('a') && getSelection().isCollapsed && edit(it, txt) })
+  const islem = (...once) => el('span', { className: 'ops' }, ...once, kopyala(it),
+    el('button', { className: 'x', textContent: '×', title: t('delLine'), onclick: () => del(it) }))
   const mark = (c) => c + (changed ? ' changed' : '') + (hi === it.text ? ' hit' : '')
 
   if (it.kind === 'heading') // ilk baslik zaten sayfanin basligi
     return ilkBaslik ? null : el('li', { className: mark('head h' + it.level) },
-      ln, el('span', { className: 'box', ariaHidden: 'true', textContent: '#'.repeat(it.level) }), yazi(it), kopyala(it))
+      ln, el('span', { className: 'box', ariaHidden: 'true', textContent: '#'.repeat(it.level) }), txt, islem())
   // Girintili satir (ic ice madde) ekranda da girintili dursun.
   const gir = (li) => (it.indent ? (li.style.setProperty('--ind', Math.min(it.indent, 16)), li) : li)
 
   if (it.kind === 'text')
-    return it.text.trim() ? gir(el('li', { className: mark('note') }, ln, yazi(it), el('span', { className: 'ops' }, kopyala(it)))) : null
+    return it.text.trim() ? gir(el('li', { className: mark('note') }, ln, txt, islem())) : null
 
   const id = 'l' + it.i
   const tick = el('input', { type: 'checkbox', className: 'tick', id, checked: it.done, ariaLabel: it.text, onchange: () => patch(it, { done: tick.checked }) })
-  // Metin secerken duzenlemeye girmesin: parcayi kopyalamak icin secip birakmak yetsin.
-  const txt = yazi(it, { onclick: () => getSelection().isCollapsed && edit(it, txt) })
   return gir(el('li', { className: mark('task' + (it.done ? ' done' : '')) },
     ln, tick,
     el('label', { className: 'box', htmlFor: id, ariaHidden: 'true', textContent: it.done ? '[x]' : '[ ]' }),
     txt,
-    el('span', { className: 'ops' },
+    islem(
       el('button', { className: 'mv', textContent: '↑', title: t('up'), onclick: () => patch(it, { move: 'up' }) }),
       el('button', { className: 'mv', textContent: '↓', title: t('down'), onclick: () => patch(it, { move: 'down' }) }),
-      el('button', { className: 'mv', textContent: '→', title: t('moveTo'), onclick: (e) => tasi(it, e.target) }),
-      kopyala(it),
-      el('button', { className: 'x', textContent: '×', title: t('delLine'), onclick: () => del(it) }))))
+      el('button', { className: 'mv', textContent: '→', title: t('moveTo'), onclick: (e) => tasi(it, e.target) }))))
 }
 
 // Satiri baska projeye tasi: dugmenin yerine proje listesi acilir.
@@ -259,10 +275,14 @@ async function addTask(e) {
   e.preventDefault()
   const f = e.target.elements
   const kind = f.kind.value
+  let text = f.text.value
+  // tarih ilk satira (gorev satiri o); elle yazilmis tarih varsa o gecerli. Not satirinin tarihi olmaz.
+  if (gun != null && kind !== 'note') text = text.trim().replace(/^.*/, (ilk) => (/@\d{4}-\d{2}-\d{2}/.test(ilk) ? ilk : `${ilk.trimEnd()} @${bugun(gun)}`))
   try {
-    await api(`/projects/${cur}/tasks`, { method: 'POST', body: JSON.stringify({ text: f.text.value, kind }) })
+    await api(`/projects/${cur}/tasks`, { method: 'POST', body: JSON.stringify({ text, kind }) })
   } catch (err) { return oops(err) } // yazilan kutuda kalir
   f.text.value = ''
+  gun = null
   await open_(cur)
   $('main').scrollTop = $('main').scrollHeight // eklenen satir listenin sonunda
   document.querySelector('.add')?.elements.text.focus()

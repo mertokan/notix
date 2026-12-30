@@ -746,6 +746,21 @@ impl Store {
     /// expect: istemcinin gordugu metin. Uymuyorsa dosya arada degismis (AI yazmis) → 409.
     pub fn update_task(&self, slug: &str, i: usize, u: TaskUpdate) -> Result<()> {
         let mut lines = self.read_lines(slug)?;
+        if let Some(l) = lines.get(i).filter(|l| text::task(l).is_none()) {
+            // serbest metin ya da baslik: yalniz duzenlenir/silinir, expect sart (JS ile ayni)
+            let (at, old) = match text::heading(l) {
+                Some((level, t)) => (level + 1, t),
+                None => (l.len() - l.trim_start_matches(text::is_ws).len(), trim(l)),
+            };
+            if trim(old).is_empty() || u.expect != Some(old) || (!u.remove && u.text.is_none()) {
+                return Err(bad(Code::Conflict, "satir degismis"));
+            }
+            match u.text {
+                Some(t) if !u.remove => lines[i] = format!("{}{}", &l[..at], trim(&collapse_breaks(t))),
+                _ => drop(lines.remove(i)),
+            }
+            return self.write_lines(slug, &lines);
+        }
         let m = Self::task_at(&lines, i, u.expect)?;
         if u.remove {
             lines.remove(i);

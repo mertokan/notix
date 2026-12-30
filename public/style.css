@@ -169,7 +169,7 @@ main header input.edit { flex: 1; font: 600 21px/1.2 var(--sans); }
   color: var(--dim); text-decoration: line-through;
   text-decoration-color: var(--faint); text-decoration-thickness: 1px;
 }
-.note .txt { color: var(--dim); font-size: 14px; cursor: default; }
+.note .txt { color: var(--dim); font-size: 14px; }
 /* Duzenleme ve ekleme kutulari textarea: metin sarar, satir tek satira sikismaz. */
 .edit { padding: 1px 6px; margin: -1px 0; background: var(--ink); border: 1px solid var(--patina); border-radius: 4px; outline: 0; }
 .add textarea, textarea.edit { font: inherit; line-height: 1.55; resize: none; overflow: hidden; }
@@ -177,8 +177,9 @@ textarea.edit { display: block; width: 100%; }
 /* Satir islemleri tek hucrede: uzerine gelince gorunur. */
 .ops { display: flex; align-items: center; gap: 2px; }
 .ops button { background: none; color: var(--faint); padding: 0 6px; line-height: 1; opacity: 0; }
+.ops button { min-width: 24px; min-height: 24px; }
 .cp, .mv { font: 13px var(--mono); }
-.tasks li:hover .ops button, .ops button:focus-visible { opacity: 1; }
+.tasks .ops .x, .tasks li:hover .ops button, .ops button:focus-visible { opacity: 1; }
 .mv:hover { color: var(--patina); background: none; }
 .x:hover { color: var(--danger); background: none; }
 select.tasi { background: var(--ink); border: 1px solid var(--patina); border-radius: 4px; padding: 1px 4px; font: 12px var(--mono); }
@@ -198,7 +199,7 @@ select.tasi { background: var(--ink); border: 1px solid var(--patina); border-ra
 .txt img { display: block; max-width: 100%; max-height: 280px; margin: 6px 0 2px; border: 1px solid var(--rule); border-radius: 6px; }
 .head { margin-top: 12px; }
 .head .box { color: var(--faint); cursor: default; }
-.head .txt { font-weight: 600; letter-spacing: -.01em; cursor: default; }
+.head .txt { font-weight: 600; letter-spacing: -.01em; }
 .head.h2 .txt { font-size: 17px; }
 .head.h3 .txt { font-size: 15px; }
 
@@ -209,6 +210,8 @@ select.tasi { background: var(--ink); border: 1px solid var(--patina); border-ra
 }
 .mem.bos { border-left-color: var(--rule); }
 .mem-bar { display: flex; align-items: baseline; gap: 10px; margin-bottom: 6px; }
+.mem.kapali { padding-bottom: 10px; }
+.mem.kapali .mem-bar { margin-bottom: 0; }
 .mem .etiket { font: 600 11px var(--mono); letter-spacing: .16em; text-transform: uppercase; color: var(--patina); }
 .mem.bos .etiket { color: var(--dim); }
 .mem .yol { flex: 1; font: 11px var(--mono); color: var(--faint); }
@@ -256,6 +259,11 @@ body.hide-done .task.done { display: none; }
 .turler label:has(:focus-visible) { outline: 2px solid var(--patina); }
 .turler input { position: absolute; opacity: 0; pointer-events: none; }
 .turler span { font: 12px var(--mono); color: var(--patina); }
+.add .turler .gun { background: none; padding: 4px 10px; border: 1px solid transparent; border-radius: 6px; font: 13px var(--sans); color: var(--dim); }
+.add .turler label + .gun { margin-left: 14px; }
+.add .turler .gun:hover { background: var(--raise); color: var(--vellum); }
+.add .turler .gun[aria-pressed=true] { background: var(--raise); border-color: var(--rule); color: var(--amber); }
+.add .turler:has([value=note]:checked) .gun { display: none; }
 
 /* --- arama sonuclari --- */
 .hits li {

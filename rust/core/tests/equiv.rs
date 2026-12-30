@@ -95,6 +95,16 @@ fn update_task() {
     same_files(&[("p", MESSY)], |s| s.update_task("p", 4, upd(None, Some(false), Some("  yeni\r\n\n metin  "), false)).unwrap(), "s.updateTask('p',4,{done:false,text:'  yeni\\r\\n\\n metin  '})");
     same_files(&[("p", MESSY)], |s| s.update_task("p", 5, upd(None, None, Some("x"), false)).unwrap(), "s.updateTask('p',5,{text:'x'})");
     same_files(&[("p", MESSY)], |s| s.update_task("p", 3, upd(None, None, None, true)).unwrap(), "s.updateTask('p',3,{remove:true})");
+    // gorev olmayan satirlar: girinti ve # korunur, expect'siz dokunulmaz
+    const NOTLAR: &str = "# P\n\n  girintili not \nnot\n### alt baslik\n\u{a0}nbsp\n";
+    same_files(&[("p", NOTLAR)], |s| s.update_task("p", 2, upd(Some("girintili not"), None, Some(" yeni\nnot "), false)).unwrap(), "s.updateTask('p',2,{expect:'girintili not',text:' yeni\\nnot '})");
+    same_files(&[("p", NOTLAR)], |s| s.update_task("p", 4, upd(Some("alt baslik"), None, Some("x"), false)).unwrap(), "s.updateTask('p',4,{expect:'alt baslik',text:'x'})");
+    same_files(&[("p", NOTLAR)], |s| s.update_task("p", 5, upd(Some("nbsp"), None, Some("y"), false)).unwrap(), "s.updateTask('p',5,{expect:'nbsp',text:'y'})");
+    for i in [3, 4] {
+        let t = ["not", "alt baslik"][i - 3];
+        same_files(&[("p", NOTLAR)], |s| s.update_task("p", i, upd(Some(t), None, None, true)).unwrap(), &format!("s.updateTask('p',{i},{{expect:'{t}',remove:true}})"));
+    }
+    same_files(&[("p", NOTLAR)], |s| [upd(None, None, None, true), upd(Some("baska"), None, None, true), upd(Some("not"), Some(true), None, false)].into_iter().for_each(|u| assert_eq!(s.update_task("p", 3, u).unwrap_err().status(), 409)), "for(const u of [{remove:true},{expect:'baska',remove:true},{expect:'not',done:true}])try{s.updateTask('p',3,u);throw 1}catch(e){if(e.code!==409)throw e}");
     same_files(&[("p", MESSY)], |s| assert_eq!(s.update_task("p", 2, upd(None, Some(true), None, false)).unwrap_err().status(), 409), "try{s.updateTask('p',2,{done:true})}catch(e){if(e.code!==409)throw e}");
 }
 

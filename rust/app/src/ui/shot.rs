@@ -47,6 +47,8 @@ const STEPS: &[(&str, Setup)] = &[
     ("proj-dark-zh", |a| { look(a, "zh", "dark", "patina"); proj(a) }),
     ("proj-dark-tr-hit", |a| { look(a, "tr", "dark", "patina"); a.go_hit("notix", "Bellek panelini yaz @2020-01-01"); }),
     ("add-multi-tr", |a| { look(a, "tr", "dark", "patina"); proj(a); a.add.text = "bir\niki\nuc".into(); a.focus_add_again(); a.scroll_end = true }),
+    ("mem-hidden-tr", |a| { look(a, "tr", "dark", "patina"); proj(a); a.toggle_mem(); a.add.text.clear(); a.add.day = Some(1) }),
+    ("mem-shown-tr", |a| { look(a, "tr", "light", "patina"); proj(a); a.toggle_mem(); a.add.day = None }),
     ("today-dark-en", |a| { look(a, "en", "dark", "patina"); a.add.text.clear(); a.set_screen(Screen::Today) }),
     ("trash-dark-en", |a| { look(a, "en", "dark", "patina"); a.set_screen(Screen::Trash) }),
     ("settings-dark-en", |a| { look(a, "en", "dark", "patina"); proj(a); a.settings.open = true }),
@@ -499,6 +501,42 @@ external line
         },
         key: None,
         check: |a| a.screen == Screen::Welcome && a.loaded.is_none(),
+    },
+    Test {
+        name: "tarih dugmesi gorevin sonuna tarih yazar, bellek gizleme hatirlanir",
+        setup: |a| {
+            a.store.create("Tarihli").ok();
+            a.store.set_memory("tarihli", "bilgi", None, Some("Memory")).ok();
+            a.open("tarihli");
+            a.toggle_mem();
+            a.add = super::project::Add { text: "sut al".into(), day: Some(0), ..Default::default() };
+            a.focus_add_again();
+        },
+        key: Some((egui::Key::Enter, egui::Modifiers::NONE, 10)),
+        check: |a| {
+            let f = std::fs::read_to_string(a.store.dir().join("tarihli.md")).unwrap_or_default();
+            let gizli = a.loaded.as_ref().is_some_and(|l| l.mem_hidden);
+            a.toggle_mem();
+            gizli && a.add.day.is_none() && f.contains(&format!("- [ ] sut al @{}\n", notix_core::today()))
+        },
+    },
+    Test {
+        name: "not satiri duzenlenir ve silinir",
+        setup: |a| {
+            a.store.create("Notlu").ok();
+            a.store.add_task("notlu", "ilk not", notix_core::Kind::Note).ok();
+            a.open("notlu");
+            let i = a.loaded.as_ref().and_then(|l| l.project.items.iter().find(|x| x.text() == "ilk not").map(|x| x.i())).unwrap_or(0);
+            a.edit = Some(Edit { slug: "notlu".into(), i, expect: "ilk not".into(), text: "yeni not".into(), fresh: true });
+        },
+        key: Some((egui::Key::Enter, egui::Modifiers::NONE, 10)),
+        check: |a| {
+            let oku = |a: &App| std::fs::read_to_string(a.store.dir().join("notlu.md")).unwrap_or_default();
+            let duzenlendi = oku(a).contains("yeni not") && !oku(a).contains("ilk not");
+            let i = oku(a).lines().position(|l| l == "yeni not").unwrap_or(0);
+            a.run_confirm(Confirm::DelLine { i, text: "yeni not".into() });
+            duzenlendi && !oku(a).contains("yeni not")
+        },
     },
     Test {
         name: "guncelleme: yeni surum toast + durum; acilis denetimi sessiz, elle denetim 'guncel' der",
